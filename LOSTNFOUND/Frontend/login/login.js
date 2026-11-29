@@ -1,3 +1,5 @@
+const API_BASE_URL = 'https://lostkart.onrender.com';
+
 function decodeJwtPayloadSafe(token) {
     if (typeof token !== 'string' || !token.includes('.')) return null;
     try {
@@ -46,25 +48,25 @@ document.addEventListener('DOMContentLoaded', () => {
                 const net = window.LostKartNet;
                 const fetcher = net
                     ? net.resilientFetch(
-                          '/api/auth/login',
-                          {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ email, password })
-                          },
-                          {
-                              retries: 2,
-                              timeoutMs: 10000,
-                              onRetry: (attempt, total) => {
-                                  loginBtn.textContent = `Retrying (${attempt + 1}/${total})...`;
-                              }
-                          }
-                      )
-                    : fetch('/api/auth/login', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ email, password })
-                      });
+                        `${API_BASE_URL}/api/auth/login`,
+                        {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ email, password })
+                        },
+                        {
+                            retries: 2,
+                            timeoutMs: 10000,
+                            onRetry: (attempt, total) => {
+                                loginBtn.textContent = `Retrying (${attempt + 1}/${total})...`;
+                            }
+                        }
+                    )
+                    : fetch(`${API_BASE_URL}/api/auth/login`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ email, password })
+                    });
 
                 const response = await fetcher;
                 const data = await response.json().catch(() => ({}));
