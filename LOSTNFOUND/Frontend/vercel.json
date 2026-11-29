@@ -5,5 +5,11 @@
       "destination": "/homepage/index.html",
       "permanent": false
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "https://lostkart.onrender.com/api/$1"
+    }
   ]
 }
