@@ -8,12 +8,15 @@
         function gtag() { dataLayer.push(arguments); }
         gtag('js', new Date());
     </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <script src="../homepage/authGuard.js"></script>
     <script src="../homepage/js/theme.js"></script>
     <script src="../homepage/js/toast.js" defer></script>
+    <script src="../homepage/js/networkForm.js" defer></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Lost Item - LO$TKART</title>
+    <title>Report Lost Item - LO$TKART</title>
     <link rel="stylesheet" href="Lost.css">
     <link rel="stylesheet" href="../homepage/css/theme-utils.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -21,16 +24,16 @@
 
 <body>
     <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-T2D62K" height="0" width="0"
+    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-T2D62RFK" height="0" width="0"
             style="display:none;visibility:hidden"></iframe></noscript>
     <!-- End Google Tag Manager (noscript) -->
     <div class="form-container">
 
         <!-- Buttons inside the container -->
         <div class="page-controls">
-            <button type="button" id="backHomeBtn" class="back-home-btn"
+            <button type="button" id="backHomeBtn" class="back-home-btn" aria-label="Back to Home"
                 onclick="window.location.href='../homepage/index.html'">&lt;</button>
-            <button class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode">
+            <button type="button" class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">
                 <i class="fa-solid fa-moon"></i>
             </button>
         </div>
@@ -41,24 +44,41 @@
         <form id="lostForm">
             <div class="form-group">
                 <label>Upload Item Photo <span>(Optional)</span></label>
-                <div class="upload-box">
-                    <span class="upload-icon">📷</span>
-                    <p>Upload a picture of the lost item</p>
-                    <span class="upload-text">JPG, PNG up to 5MB</span>
-                    <input type="file" id="imageInput" accept="image/*" capture="environment">
+                <div class="upload-box" id="uploadDropZone">
+                    <span class="upload-icon" aria-hidden="true"><i class="fa-solid fa-camera-retro"></i></span>
+                    <p>Take a photo or choose from your gallery</p>
+                    <span class="upload-text">JPG, PNG, WebP &bull; Auto-optimized for fast upload</span>
+                    <div class="photo-action-row">
+                        <button type="button" id="takePhotoBtn" class="photo-action-btn photo-btn-camera">
+                            <i class="fa-solid fa-camera"></i> Take Photo
+                        </button>
+                        <button type="button" id="chooseGalleryBtn" class="photo-action-btn photo-btn-gallery">
+                            <i class="fa-solid fa-images"></i> Choose from Gallery
+                        </button>
+                    </div>
+                    <input type="file" id="cameraInput" class="visually-hidden-input" accept="image/*" capture="environment" aria-label="Take a photo with camera">
+                    <input type="file" id="galleryInput" class="visually-hidden-input" accept="image/*" aria-label="Choose photo from gallery">
                 </div>
             </div>
 
-            <img id="preview" style="display: none; width: 100%; border-radius: 10px; margin-bottom: 20px;">
+            <div id="previewWrap" class="preview-card" style="display: none;">
+                <img id="preview" alt="Selected lost item preview">
+                <div class="preview-footer">
+                    <span id="photoMeta" class="photo-meta"></span>
+                    <button type="button" id="removePhotoBtn" class="remove-photo-btn">
+                        <i class="fa-solid fa-trash-can"></i> Remove
+                    </button>
+                </div>
+            </div>
 
             <div class="form-group">
                 <label for="item-name">Item Name <span class="required">*</span> </label>
-                <input type="text" id="item-name" required>
+                <input type="text" id="item-name" placeholder="e.g., Blue Bottle, Black Wallet" required>
             </div>
 
             <div class="form-group">
                 <label for="colour">Color <span class="required">*</span> </label>
-                <input type="text" id="colour" required>
+                <input type="text" id="colour" placeholder="e.g., Matte Black, Navy Blue" required>
             </div>
 
             <div class="form-group">
@@ -75,7 +95,7 @@
 
             <div class="form-group">
                 <label for="location">Lost Location <span class="required">*</span> </label>
-                <input type="text" id="location" placeholder="e.g., Library, Cafeteria, P01,102" required>
+                <input type="text" id="location" placeholder="e.g., Library, Cafeteria, Room P01, 102" required>
             </div>
 
             <div class="form-group">
@@ -90,14 +110,14 @@
 
             <div class="form-group">
                 <label for="description">Description <span class="required">*</span> </label>
-                <textarea id="description" rows="4" placeholder="Describe the item..."></textarea>
+                <textarea id="description" rows="4" placeholder="Describe the item (brand, marks, unique details)..." required></textarea>
             </div>
 
             <button class="submit-btn" type="submit">Submit Lost Item</button>
         </form>
     </div>
 
-    <script src="lostitem.js"></script>
+    <script src="lostitem.js" defer></script>
 </body>
 
 </html>

@@ -5,7 +5,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const backHomeBtn = document.getElementById("backHomeBtn");
     const saveBtn = profileForm.querySelector(".save-btn");
 
-    const API_URL = "https://lostkart.onrender.com/api/user/profile";
+    const API_URL = "/api/user/profile";
     const fieldIds = ["name", "email", "mobile", "rollno", "course"];
     let originalValues = {};
 
@@ -274,43 +274,74 @@ document.addEventListener("DOMContentLoaded", function () {
         saveBtn.disabled = true;
         saveBtn.textContent = "Saving...";
 
+        const net = window.LostKartNet;
+        const profileCard = document.querySelector(".profile-card");
+        if (net && profileCard && !profileCard.dataset.outboxMounted) {
+            profileCard.dataset.outboxMounted = "1";
+            net.mountOutboxBanner(profileCard);
+        }
+
+        const queueProfileOffline = () => {
+            const updatedLocal = saveProfileToLocal(payload);
+            populateFields(updatedLocal);
+            if (net) {
+                net.enqueueSubmission({
+                    endpoint: API_URL,
+                    method: "PUT",
+                    bodyType: "json",
+                    typeLabel: "Profile Update",
+                    fields: payload
+                });
+            }
+            showToast("Weak or offline connection — changes saved locally and queued to sync automatically!", "warning");
+        };
+
         try {
             const headers = { "Content-Type": "application/json" };
             if (token) headers["Authorization"] = `Bearer ${token}`;
 
-            const response = await fetch(API_URL, {
-                method: "PUT",
-                headers: headers,
-                body: JSON.stringify(payload)
-            });
+            const fetcher = net
+                ? net.resilientFetch(
+                      API_URL,
+                      {
+                          method: "PUT",
+                          headers: headers,
+                          body: JSON.stringify(payload)
+                      },
+                      {
+                          retries: 2,
+                          timeoutMs: 10000,
+                          onRetry: (attempt, total) => {
+                              saveBtn.textContent = `Retrying (${attempt + 1}/${total})...`;
+                          }
+                      }
+                  )
+                : fetch(API_URL, {
+                      method: "PUT",
+                      headers: headers,
+                      body: JSON.stringify(payload)
+                  });
 
+            const response = await fetcher;
             const result = await response.json().catch(() => ({}));
 
-            if (!response.ok) {
-                throw new Error(result.message || "Server rejected the update.");
+            if (response.ok) {
+                const updatedUser = saveProfileToLocal({
+                    ...payload,
+                    ...(result.user || {})
+                });
+
+                populateFields(updatedUser);
+                showToast("Your profile has been updated successfully!", "success");
+            } else if (net && net.isRetryableStatus(response.status)) {
+                queueProfileOffline();
+            } else {
+                showToast(result.message || "Could not update profile.", "error");
             }
-
-            // Update localStorage and form snapshot with database response
-            const updatedUser = saveProfileToLocal({
-                ...payload,
-                ...(result.user || {})
-            });
-
-            populateFields(updatedUser);
-            showToast("Your profile has been updated successfully!", "success");
 
         } catch (error) {
-            console.error("Profile update failed:", error);
-
-            // Always update localStorage so changes persist in the browser
-            const isNetworkError = error instanceof TypeError && error.message.includes('fetch');
-            if (isNetworkError) {
-                const updatedLocal = saveProfileToLocal(payload);
-                populateFields(updatedLocal);
-                showMessage("Server unreachable — changes saved locally for now.", "info");
-            } else {
-                showToast(error.message || "Could not update profile.", "error");
-            }
+            console.warn("Profile update network failure:", error);
+            queueProfileOffline();
         } finally {
             saveBtn.disabled = false;
             saveBtn.textContent = "Save Changes";

@@ -1,13 +1,14 @@
 const Item = require('../models/item');
 const User = require('../models/user'); // Required for populate to resolve
 const Claim = require('../models/claim');
+const { memoryStore, isDbConnected, resolveUploadedFileUrl } = require('../DB/memoryStore');
 
 const reportFoundItem = async (req, res) => {
     try {
         const { itemName, location, category, description, secretIdentifier } = req.body;
-        const imagePath = req.file ? req.file.path : null;
+        const imagePath = resolveUploadedFileUrl(req.file);
 
-        const newItem = new Item({
+        const itemPayload = {
             status: 'found',
             itemName: itemName || `${category ? category.charAt(0).toUpperCase() + category.slice(1) : 'Found Item'}`,
             location,
@@ -18,8 +19,17 @@ const reportFoundItem = async (req, res) => {
             reportedBy: req.user ? req.user.id : null,
             verificationStatus: 'pending',
             isVisible: false
-        });
+        };
 
+        if (!isDbConnected()) {
+            const newItem = memoryStore.createItem(itemPayload);
+            return res.status(201).json({
+                message: 'Found item reported successfully. Sent to admin for verification.',
+                item: newItem
+            });
+        }
+
+        const newItem = new Item(itemPayload);
         await newItem.save();
         console.log(`[REPORT FOUND] New item created with ID: ${newItem._id} (Status: pending)`);
         res.status(201).json({
@@ -35,9 +45,9 @@ const reportFoundItem = async (req, res) => {
 const reportLostItem = async (req, res) => {
     try {
         const { itemName, colour, location, time, date, description, secretIdentifier, category } = req.body;
-        const imagePath = req.file ? req.file.path : null;
+        const imagePath = resolveUploadedFileUrl(req.file);
 
-        const newItem = new Item({
+        const itemPayload = {
             status: 'lost',
             itemName: itemName || 'Lost Item',
             colour,
@@ -51,7 +61,17 @@ const reportLostItem = async (req, res) => {
             reportedBy: req.user ? req.user.id : null,
             verificationStatus: 'pending',
             isVisible: false
-        });
+        };
+
+        if (!isDbConnected()) {
+            const newItem = memoryStore.createItem(itemPayload);
+            return res.status(201).json({
+                message: 'Lost item reported. It will appear in inventory after admin verification.',
+                item: newItem
+            });
+        }
+
+        const newItem = new Item(itemPayload);
 
         await newItem.save();
         console.log(`[REPORT LOST] New item created with ID: ${newItem._id} (Status: pending)`);
@@ -73,6 +93,10 @@ const DEFAULT_PLACEHOLDER = "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%
 
 const getItems = async (req, res) => {
     try {
+        if (!isDbConnected()) {
+            const processedItems = memoryStore.getPublicItems(DEFAULT_PLACEHOLDER);
+            return res.status(200).json(processedItems);
+        }
         // .lean() is essential: allows rewriting object properties before sending JSON
         const items = await Item.find({
             verificationStatus: 'approved',
@@ -107,8 +131,7 @@ const getItems = async (req, res) => {
 const claimItem = async (req, res) => {
     try {
         const { brand, uniqueMarks, distinctiveFeature, contentInside, additionalInfo } = req.body;
-        // Cloudinary URL from the dedicated claims_proof folder
-        const proofImageUrl = req.file ? req.file.path : '';
+        const proofImageUrl = resolveUploadedFileUrl(req.file) || '';
 
         if (!uniqueMarks || !distinctiveFeature) {
             return res.status(400).json({
@@ -116,7 +139,7 @@ const claimItem = async (req, res) => {
             });
         }
 
-        const newClaim = new Claim({
+        const claimPayload = {
             itemId: req.params.id,
             claimantId: req.user.id,
             brand: brand || '',
@@ -126,7 +149,17 @@ const claimItem = async (req, res) => {
             additionalInfo: additionalInfo || '',
             proofImageUrl,
             status: 'pending'
-        });
+        };
+
+        if (!isDbConnected()) {
+            const newClaim = memoryStore.createClaim(claimPayload);
+            return res.status(201).json({
+                message: 'Claim submitted successfully with proof. Awaiting admin verification.',
+                claim: newClaim
+            });
+        }
+
+        const newClaim = new Claim(claimPayload);
 
         await newClaim.save();
         res.status(201).json({

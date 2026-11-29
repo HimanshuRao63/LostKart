@@ -6,59 +6,72 @@ const { CloudinaryStorage } = require('multer-storage-cloudinary');
 const cloudinary = require('../DB/cloudinary');
 const verifyToken = require('../middleware/token');
 const itemController = require('../controllers/itemcontroller');
+const { memoryStore, isDbConnected } = require('../DB/memoryStore');
 
 // ==========================================
 // 1. STORAGE FOR REPORTED ITEMS (Lost & Found)
 // ==========================================
 const allowedCategories = ['stationary', 'electronics', 'documents', 'accessories', 'other'];
 
-const dynamicStorage = new CloudinaryStorage({
-    cloudinary: cloudinary,
-    params: async (req, file) => {
-        const type = req.path.includes('/lost') ? 'lost' : 'found';
-        const requestedCategory = req.body.category;
-        const categoryFolder = allowedCategories.includes(requestedCategory) ? requestedCategory : 'other';
+const hasCloudinaryConfig = Boolean(
+    process.env.CLOUDINARY_CLOUD_NAME &&
+    process.env.CLOUDINARY_API_KEY &&
+    process.env.CLOUDINARY_API_SECRET
+);
 
-        let folderPath = `LO$TKART/${type}/${categoryFolder}`;
-        if (type === 'lost' && categoryFolder === 'other') {
-            folderPath = 'LO$TKART/lost';
+let dynamicStorage;
+let claimProofStorage;
+
+if (hasCloudinaryConfig) {
+    dynamicStorage = new CloudinaryStorage({
+        cloudinary: cloudinary,
+        params: async (req, file) => {
+            const type = req.path.includes('/lost') ? 'lost' : 'found';
+            const requestedCategory = req.body.category;
+            const categoryFolder = allowedCategories.includes(requestedCategory) ? requestedCategory : 'other';
+
+            let folderPath = `LO$TKART/${type}/${categoryFolder}`;
+            if (type === 'lost' && categoryFolder === 'other') {
+                folderPath = 'LO$TKART/lost';
+            }
+
+            return {
+                folder: folderPath,
+                allowed_formats: ['jpeg', 'png', 'jpg', 'webp'],
+                transformation: [{
+                    width: 1200,
+                    height: 1200,
+                    crop: 'limit',
+                    quality: 'auto'
+                }]
+            };
         }
+    });
 
-        return {
-            folder: folderPath,
-            allowed_formats: ['jpeg', 'png', 'jpg', 'webp'],
-            transformation: [{
-                width: 1200,
-                height: 1200,
-                crop: 'limit',
-                quality: 'auto'
-            }]
-        };
-    }
-});
+    claimProofStorage = new CloudinaryStorage({
+        cloudinary: cloudinary,
+        params: async (req, file) => {
+            return {
+                folder: 'LO$TKART/claims_proof',
+                allowed_formats: ['jpeg', 'png', 'jpg', 'webp', 'pdf'],
+                transformation: [{
+                    width: 1600,
+                    height: 1600,
+                    crop: 'limit',
+                    quality: 'auto'
+                }]
+            };
+        }
+    });
+} else {
+    console.log('[LostKart] Cloudinary credentials not set — using in-memory upload storage.');
+    dynamicStorage = multer.memoryStorage();
+    claimProofStorage = multer.memoryStorage();
+}
 
 const uploadItem = multer({ 
     storage: dynamicStorage,
     limits: { fileSize: 5 * 1024 * 1024 }
-});
-
-// ==========================================
-// 2. DEDICATED STORAGE FOR CLAIM PROOFS / BILLS
-// ==========================================
-const claimProofStorage = new CloudinaryStorage({
-    cloudinary: cloudinary,
-    params: async (req, file) => {
-        return {
-            folder: 'LO$TKART/claims_proof',
-            allowed_formats: ['jpeg', 'png', 'jpg', 'webp', 'pdf'],
-            transformation: [{
-                width: 1600,
-                height: 1600,
-                crop: 'limit',
-                quality: 'auto'
-            }]
-        };
-    }
 });
 
 const uploadClaimProof = multer({
@@ -73,6 +86,12 @@ const uploadClaimProof = multer({
 // GET Logged-in User's Reports for Dashboard (/api/items/my-reports)
 router.get('/my-reports', verifyToken, async (req, res) => {
     try {
+        const userId = String(req.user.id || req.user._id || req.user.userId);
+
+        if (!isDbConnected()) {
+            return res.status(200).json(memoryStore.getUserItems(userId));
+        }
+
         // Use controller function if one already exists
         if (typeof itemController.getUserItems === 'function') {
             return itemController.getUserItems(req, res);
@@ -86,8 +105,6 @@ router.get('/my-reports', verifyToken, async (req, res) => {
         if (!ItemModel) {
             return res.status(500).json({ message: "Item model not found." });
         }
-
-        const userId = String(req.user.id || req.user._id || req.user.userId);
 
         // Fetch all items and match against common user reference field names
         const allItems = await ItemModel.find().sort({ createdAt: -1 }).lean();

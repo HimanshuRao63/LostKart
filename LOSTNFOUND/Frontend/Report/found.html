@@ -7,27 +7,30 @@
         function gtag() { dataLayer.push(arguments); }
         gtag('js', new Date());
     </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <script src="../homepage/js/theme.js"></script>
     <script src="../homepage/authGuard.js"></script>
     <script src="../homepage/js/toast.js" defer></script>
+    <script src="../homepage/js/networkForm.js" defer></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Found Item</title>
+    <title>Report Found Item - LO$TKART</title>
     <link rel="stylesheet" href="found.css">
     <link rel="stylesheet" href="../homepage/css/theme-utils.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
 <body>
     <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-T2D62K"
+    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-T2D62RFK"
     height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <!-- End Google Tag Manager (noscript) -->
     <div class="form-container">
-        
+
         <!-- Buttons inside the container -->
         <div class="page-controls">
-            <button type="button" id="backHomeBtn" class="back-home-btn" onclick="window.location.href='../homepage/index.html'">&lt;</button>
-            <button class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode">
+            <button type="button" id="backHomeBtn" class="back-home-btn" aria-label="Back to Home" onclick="window.location.href='../homepage/index.html'">&lt;</button>
+            <button type="button" class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">
                 <i class="fa-solid fa-moon"></i>
             </button>
         </div>
@@ -38,14 +41,33 @@
         <form id="uploadForm">
             <div class="form-group">
                 <label>Upload Item Picture <span class="required">*</span></label>
-                <div class="upload-box">
-                    <span class="upload-icon">📷</span>
-                    <p>Upload a picture</p>
-                    <input type="file" id="imageInput" accept="image/*" capture="environment" required>
+                <div class="upload-box" id="uploadDropZone">
+                    <span class="upload-icon" aria-hidden="true"><i class="fa-solid fa-camera-retro"></i></span>
+                    <p>Take a photo or choose from your gallery</p>
+                    <span class="upload-text">JPG, PNG, WebP &bull; Auto-optimized for fast upload</span>
+                    <div class="photo-action-row">
+                        <button type="button" id="takePhotoBtn" class="photo-action-btn photo-btn-camera">
+                            <i class="fa-solid fa-camera"></i> Take Photo
+                        </button>
+                        <button type="button" id="chooseGalleryBtn" class="photo-action-btn photo-btn-gallery">
+                            <i class="fa-solid fa-images"></i> Choose from Gallery
+                        </button>
+                    </div>
+                    <input type="file" id="cameraInput" class="visually-hidden-input" accept="image/*" capture="environment" aria-label="Take a photo with camera">
+                    <input type="file" id="galleryInput" class="visually-hidden-input" accept="image/*" aria-label="Choose photo from gallery">
                 </div>
             </div>
-            <img id="preview" style="display: none; width: 100%; border-radius: 10px; margin-bottom: 20px;">
-            
+
+            <div id="previewWrap" class="preview-card" style="display: none;">
+                <img id="preview" alt="Selected found item preview">
+                <div class="preview-footer">
+                    <span id="photoMeta" class="photo-meta"></span>
+                    <button type="button" id="removePhotoBtn" class="remove-photo-btn">
+                        <i class="fa-solid fa-trash-can"></i> Remove
+                    </button>
+                </div>
+            </div>
+
             <div class="form-group">
                 <label for="category">Category <span class="required">*</span></label>
                 <select id="category" required>
@@ -59,15 +81,15 @@
             </div>
             <div class="form-group">
                 <label for="location">Location Found <span class="required">*</span></label>
-                <input type="text" id="location" placeholder="e.g., Library" required>
+                <input type="text" id="location" placeholder="e.g., Library, Cafeteria, Room P01" required>
             </div>
             <div class="form-group">
                 <label for="description">Description <span class="required">*</span></label>
-                <textarea id="description" rows="4" placeholder="Describe the item..."></textarea>
+                <textarea id="description" rows="4" placeholder="Describe the item (color, brand, distinguishing marks)..." required></textarea>
             </div>
             <button class="submit-btn" type="submit">Submit Found Item</button>
         </form>
     </div>
-    <script src="founditem.js"></script>
+    <script src="founditem.js" defer></script>
 </body>
 </html>

@@ -1,10 +1,20 @@
 const User = require('../models/user');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
-
-// Keep this identical to the front-end check and the Mongoose schema validator.
-// 8–64 chars, ≥1 lowercase, ≥1 uppercase, ≥1 digit, ≥1 special char, no spaces.
-const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9\s])\S{8,64}$/;
+const { memoryStore, isDbConnected } = require('../DB/memoryStore');
+const {
+    PASSWORD_REGEX,
+    RESET_CODE_TTL_MS,
+    MAX_RESET_ATTEMPTS,
+    getJwtSecret,
+    isSafeString,
+    normalizeText,
+    escapeRegex,
+    isStrongPassword,
+    generateResetCode,
+    hashResetCode,
+    validateResetAttempt
+} = require('../utils/passwordReset');
 
 exports.registerUser = async (req, res) => {
     try {
@@ -25,14 +35,29 @@ exports.registerUser = async (req, res) => {
             });
         }
 
-        // ---------- DUPLICATE EMAIL CHECK ----------
+        // ---------- DUPLICATE EMAIL CHECK & SAVE ----------
+        const hashedPassword = await bcrypt.hash(password, 10);
+
+        if (!isDbConnected()) {
+            const existingUser = memoryStore.findUserByEmail(email);
+            if (existingUser) {
+                return res.status(400).json({ message: "User already exists" });
+            }
+            memoryStore.createUser({
+                name,
+                rollNo,
+                phone,
+                email,
+                password: hashedPassword,
+                course: (course || '').trim()
+            });
+            return res.status(201).json({ message: "User registered successfully" });
+        }
+
         const existingUser = await User.findOne({ email });
         if (existingUser) {
             return res.status(400).json({ message: "User already exists" });
         }
-
-        // ---------- HASH & SAVE ----------
-        const hashedPassword = await bcrypt.hash(password, 10);
 
         const user = new User({
             name,
@@ -75,7 +100,14 @@ exports.loginUser = async (req, res) => {
     try {
         const { email, password } = req.body;
 
-        const user = await User.findOne({ email });
+        if (!isSafeString(email) || !isSafeString(password)) {
+            return res.status(400).json({ message: "Please provide valid email and password." });
+        }
+
+        const cleanEmail = normalizeText(email);
+        const user = isDbConnected()
+            ? await User.findOne({ email: { $regex: new RegExp(`^${escapeRegex(cleanEmail)}$`, 'i') } })
+            : memoryStore.findUserByEmail(cleanEmail);
         if (!user) {
             return res.status(400).json({ message: "Invalid credentials" });
         }
@@ -95,7 +127,7 @@ exports.loginUser = async (req, res) => {
         // --- INCLUDE ROLE IN TOKEN PAYLOAD ---
         const token = jwt.sign(
             { id: user._id, role: user.role },
-            process.env.JWT_SECRET,
+            getJwtSecret(),
             { expiresIn: "1d" }
         );
 
@@ -121,7 +153,9 @@ exports.loginUser = async (req, res) => {
 // ---------- GET ME (unchanged) ----------
 exports.getMe = async (req, res) => {
     try {
-        const user = await User.findById(req.user.id).select('-password');
+        const user = isDbConnected()
+            ? await User.findById(req.user.id).select('-password')
+            : memoryStore.getSafeUserById(req.user.id);
 
         if (!user) {
             return res.status(404).json({ message: "User not found" });
@@ -130,5 +164,185 @@ exports.getMe = async (req, res) => {
         res.status(200).json(user);
     } catch (error) {
         res.status(500).json({ error: error.message });
+    }
+};
+
+// ---------- FORGOT PASSWORD (Step 1: Verify identity & issue 6-digit code) ----------
+exports.forgotPassword = async (req, res) => {
+    try {
+        const { email, rollNo } = req.body;
+
+        if (!isSafeString(email) || !isSafeString(rollNo)) {
+            return res.status(400).json({
+                message: "Please enter both your registered email and roll number."
+            });
+        }
+
+        const cleanEmail = normalizeText(email);
+        const cleanRollNo = normalizeText(rollNo);
+
+        const user = isDbConnected()
+            ? await User.findOne({ email: { $regex: new RegExp(`^${escapeRegex(cleanEmail)}$`, 'i') } }).lean()
+            : memoryStore.findUserByEmail(cleanEmail);
+
+        if (!user) {
+            return res.status(400).json({
+                message: "No account matched that email and roll number."
+            });
+        }
+
+        if (user.isBlocked) {
+            return res.status(403).json({
+                message: `Account is blocked. Reason: ${user.blockReason || 'Terms violation'}`
+            });
+        }
+
+        const storedRoll = normalizeText(user.rollNo || user.rollno || '');
+        if (storedRoll.toLowerCase() !== cleanRollNo.toLowerCase()) {
+            return res.status(400).json({
+                message: "No account matched that email and roll number."
+            });
+        }
+
+        const resetCode = generateResetCode();
+        const resetCodeHash = hashResetCode(resetCode);
+        const resetCodeExpires = new Date(Date.now() + RESET_CODE_TTL_MS);
+
+        if (isDbConnected()) {
+            await User.updateOne(
+                { _id: user._id },
+                {
+                    $set: {
+                        resetCodeHash,
+                        resetCodeExpires,
+                        resetCodeAttempts: 0
+                    }
+                }
+            );
+        } else {
+            memoryStore.setUserResetCode(user._id, {
+                hash: resetCodeHash,
+                expiresAt: resetCodeExpires
+            });
+        }
+
+        // Optional email dispatch via Resend if configured in server environment
+        if (process.env.RESEND_API_KEY && process.env.EMAIL_FROM) {
+            try {
+                const emailResp = await fetch('https://api.resend.com/emails', {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        from: process.env.EMAIL_FROM,
+                        to: [user.email],
+                        subject: 'LO$TKART Password Reset Code',
+                        text: `Your LO$TKART password reset verification code is: ${resetCode}. It expires in 15 minutes.`
+                    })
+                });
+                if (emailResp.ok) {
+                    return res.status(200).json({
+                        message: "Verification code sent to your registered email. It expires in 15 minutes.",
+                        deliveryMode: "email",
+                        expiresInMinutes: 15
+                    });
+                }
+            } catch (mailErr) {
+                console.log("[LostKart] Email service unavailable, falling back to verified in-app code.");
+            }
+        }
+
+        return res.status(200).json({
+            message: "Identity verified! Use the one-time reset code below to set your new password.",
+            deliveryMode: "in-app",
+            resetCode,
+            expiresInMinutes: 15
+        });
+    } catch (error) {
+        console.error("FORGOT PASSWORD ERROR:", error);
+        res.status(500).json({ message: "Unable to process password reset request. Please try again." });
+    }
+};
+
+// ---------- RESET PASSWORD (Step 2: Verify code & save new hashed password) ----------
+exports.resetPassword = async (req, res) => {
+    try {
+        const { email, resetCode, code, newPassword } = req.body;
+        const submittedCode = resetCode !== undefined ? resetCode : code;
+
+        if (!isSafeString(email) || !isSafeString(submittedCode) || !isSafeString(newPassword)) {
+            return res.status(400).json({
+                message: "Email, verification code, and new password are required."
+            });
+        }
+
+        if (!isStrongPassword(newPassword)) {
+            return res.status(400).json({
+                message:
+                    "Password must be 8–64 characters and contain at least one uppercase letter, one lowercase letter, one number, and one special character (no spaces)."
+            });
+        }
+
+        const cleanEmail = normalizeText(email);
+        const cleanCode = normalizeText(submittedCode);
+
+        const user = isDbConnected()
+            ? await User.findOne({ email: { $regex: new RegExp(`^${escapeRegex(cleanEmail)}$`, 'i') } }).lean()
+            : memoryStore.findUserByEmail(cleanEmail);
+
+        if (!user) {
+            return res.status(400).json({
+                message: "Invalid reset request. Please request a new code."
+            });
+        }
+
+        const check = validateResetAttempt({
+            storedHash: user.resetCodeHash,
+            expiresAt: user.resetCodeExpires,
+            attempts: user.resetCodeAttempts || 0,
+            candidateCode: cleanCode
+        });
+
+        if (!check.ok) {
+            if (check.reason === 'invalid') {
+                const nextAttempts = (user.resetCodeAttempts || 0) + 1;
+                if (isDbConnected()) {
+                    const updateOp = nextAttempts >= MAX_RESET_ATTEMPTS
+                        ? { $set: { resetCodeAttempts: nextAttempts, resetCodeHash: null, resetCodeExpires: null } }
+                        : { $inc: { resetCodeAttempts: 1 } };
+                    await User.updateOne({ _id: user._id }, updateOp);
+                } else {
+                    memoryStore.incrementResetAttempts(user._id);
+                }
+            }
+            return res.status(400).json({ message: check.message });
+        }
+
+        const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+        if (isDbConnected()) {
+            await User.updateOne(
+                { _id: user._id },
+                {
+                    $set: {
+                        password: hashedPassword,
+                        resetCodeHash: null,
+                        resetCodeExpires: null,
+                        resetCodeAttempts: 0
+                    }
+                }
+            );
+        } else {
+            memoryStore.updateUserPassword(user._id, hashedPassword);
+        }
+
+        return res.status(200).json({
+            message: "Password reset successfully! You can now sign in with your new password."
+        });
+    } catch (error) {
+        console.error("RESET PASSWORD ERROR:", error);
+        res.status(500).json({ message: "Failed to reset password. Please try again." });
     }
 };

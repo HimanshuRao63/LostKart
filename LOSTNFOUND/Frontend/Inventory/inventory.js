@@ -1,10 +1,16 @@
 let allItems = [];
 let sortDescending = true;
 
-// 1. Fetch approved items from backend
+// 1. Fetch approved items from backend (with weak-network retries & cache fallback)
 async function fetchItems() {
     const container = document.getElementById('itemsContainer');
     if (!container) return;
+
+    const net = window.LostKartNet;
+    const lostPage = document.querySelector('.lost-page');
+    if (net && lostPage) {
+        net.mountOutboxBanner(lostPage);
+    }
 
     container.innerHTML = `
     <div class="skeleton skeleton-card"></div>
@@ -15,32 +21,49 @@ async function fetchItems() {
     <div class="skeleton skeleton-card"></div>
 `;
 
-    try {
-        const response = await fetch('https://lostkart.onrender.com/api/items');
-        if (!response.ok) {
-            throw new Error(`Server returned status: ${response.status}`);
-        }
-
-        allItems = await response.json();
-
-        // Check query parameters (e.g. ?category=electronics)
+    const applyInitialCategory = () => {
         const urlParams = new URLSearchParams(window.location.search);
         const requestedCategory = (urlParams.get('category') || 'all').toLowerCase();
 
-        const matchingBtn = Array.from(document.querySelectorAll('.cat-btn')).find(btn => {
+        const matchingBtn = Array.from(document.querySelectorAll('.cat-btn')).find((btn) => {
             const onclickAttr = btn.getAttribute('onclick') || '';
             return onclickAttr.toLowerCase().includes(`'${requestedCategory}'`);
         });
 
         filterByCategory(requestedCategory, matchingBtn);
+    };
 
+    try {
+        const fetcher = net
+            ? net.resilientFetch('/api/items', { method: 'GET' }, { retries: 2, timeoutMs: 9000 })
+            : fetch('/api/items');
+        const response = await fetcher;
+        if (!response.ok) {
+            throw new Error(`Server returned status: ${response.status}`);
+        }
+
+        allItems = await response.json();
+        if (net && Array.isArray(allItems)) {
+            net.saveApiCache('inventory_items', allItems);
+        }
+        applyInitialCategory();
     } catch (error) {
-        console.error('Error fetching inventory:', error);
-        container.innerHTML = '<p style="text-align:center; grid-column: 1/-1; color: #e11d48; padding: 40px 0;">Failed to load items from database.</p>';
+        console.warn('Error fetching inventory:', error);
+        const cached = net ? net.loadApiCache('inventory_items') : null;
+        if (Array.isArray(cached) && cached.length > 0) {
+            allItems = cached;
+            applyInitialCategory();
+            if (typeof showToast === 'function') {
+                showToast('Showing saved inventory while your connection recovers.', 'info');
+            }
+            return;
+        }
+        container.innerHTML =
+            '<p style="text-align:center; grid-column: 1/-1; color: #e11d48; padding: 40px 0;">Unable to load items right now. Please check your connection and refresh.</p>';
     }
 }
 
-// 2. Render item cards into the container
+// 2. Render item cards into the container (with subtle staggered entrance)
 function displayItems(items) {
     const container = document.getElementById('itemsContainer');
     if (!container) return;
@@ -56,47 +79,51 @@ function displayItems(items) {
         return;
     }
 
-    container.innerHTML = items.map(item => {
-        const itemName = escapeHtml(item.itemName || item.title || item.category || 'Reported Item');
-        const imageSrc = item.imagePath || 'https://placehold.co/400x300?text=No+Image';
-        const itemLocation = escapeHtml(item.location || 'Unknown location');
-        const itemCategory = escapeHtml(item.category || 'other');
-        const itemType = item.status === 'lost' ? 'Lost' : 'Found';
+    container.innerHTML = items
+        .map((item, idx) => {
+            const itemName = escapeHtml(item.itemName || item.title || item.category || 'Reported Item');
+            const imageSrc = item.imagePath || 'https://placehold.co/400x300?text=No+Image';
+            const itemLocation = escapeHtml(item.location || 'Unknown location');
+            const itemCategory = escapeHtml(item.category || 'other');
+            const itemType = item.status === 'lost' ? 'Lost' : 'Found';
+            const delayMs = Math.min(idx * 40, 320);
 
-        return `
-            <div class="item-card" data-category="${itemCategory}" onclick="openItemModal('${item._id}')">
+            return `
+            <div class="item-card" data-category="${itemCategory}" style="animation-delay: ${delayMs}ms;" onclick="openItemModal('${item._id}')">
                 <div class="item-image">
-                    <img src="${imageSrc}" 
-                         alt="${itemName}" 
+                    <img src="${imageSrc}"
+                         alt="${itemName}"
                          loading="lazy"
+                         decoding="async"
                          onerror="this.src='https://placehold.co/400x300?text=Image+Unavailable'">
                 </div>
-                                <div class="item-info">
-                    <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:8px;">
-                        <h3 style="margin:0; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                <div class="item-info">
+                    <div class="item-card-header">
+                        <h3 class="item-card-title">
                             ${itemName}
                         </h3>
-                        <span style="font-size:10px; padding:3px 9px; border-radius:9999px; background: ${item.status === 'lost' ? '#fee2e2; color:#991b1b;' : '#dcfce7; color:#166534;'} font-weight:700; text-transform:uppercase; letter-spacing:0.03em; flex-shrink:0;">
+                        <span class="item-status-badge ${item.status === 'lost' ? 'status-lost' : 'status-found'}">
                             ${itemType}
                         </span>
                     </div>
-                    <p style="margin:0; font-size:12.5px; color:#64748b; display:flex; align-items:center; gap:5px;">
-                        <i class="fa-solid fa-location-dot" style="color:#94a3b8; font-size:11px;"></i>
+                    <p class="item-meta">
+                        <i class="fa-solid fa-location-dot"></i>
                         ${itemLocation}
                     </p>
-                    <p style="margin:6px 0 0; font-size:11.5px; color:#94a3b8; display:flex; align-items:center; gap:5px;">
-                        <i class="fa-regular fa-calendar" style="font-size:11px;"></i>
+                    <p class="item-meta-date">
+                        <i class="fa-regular fa-calendar"></i>
                         ${item.createdAt ? new Date(item.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'N/A'}
                     </p>
                 </div>
             </div>
         `;
-    }).join('');
+        })
+        .join('');
 }
 
-// 3. Category filtering
+// 3. Category filtering (supports both 'stationary' and 'stationery' cleanly)
 function filterByCategory(category, clickedBtn) {
-    document.querySelectorAll('.cat-btn').forEach(btn => btn.classList.remove('active'));
+    document.querySelectorAll('.cat-btn').forEach((btn) => btn.classList.remove('active'));
     if (clickedBtn) {
         clickedBtn.classList.add('active');
     } else {
@@ -104,12 +131,16 @@ function filterByCategory(category, clickedBtn) {
         if (firstBtn) firstBtn.classList.add('active');
     }
 
-    if (category === 'all') {
+    const normalized = String(category || 'all').toLowerCase();
+    if (normalized === 'all') {
         displayItems(allItems);
     } else {
-        const filtered = allItems.filter(item => {
+        const filtered = allItems.filter((item) => {
             const cat = (item.category || '').toLowerCase();
-            return cat === category.toLowerCase();
+            if (normalized === 'stationary' || normalized === 'stationery') {
+                return cat === 'stationary' || cat === 'stationery';
+            }
+            return cat === normalized;
         });
         displayItems(filtered);
     }
@@ -117,7 +148,7 @@ function filterByCategory(category, clickedBtn) {
 
 // 4. Item Detail Modal
 function openItemModal(itemId) {
-    const item = allItems.find(i => i._id === itemId);
+    const item = allItems.find((i) => i._id === itemId);
     if (!item) return;
 
     const modalImg = document.getElementById('modalItemImage');
@@ -130,7 +161,10 @@ function openItemModal(itemId) {
     if (modalType) modalType.textContent = (item.status || 'found').toUpperCase();
 
     const modalCat = document.getElementById('modalItemCategory');
-    if (modalCat) modalCat.textContent = item.category || 'General';
+    if (modalCat) {
+        const rawCat = String(item.category || 'General');
+        modalCat.textContent = rawCat.toLowerCase() === 'stationary' ? 'Stationery' : rawCat;
+    }
 
     const modalLoc = document.getElementById('modalItemLocation');
     if (modalLoc) modalLoc.textContent = item.location || 'Unknown';
@@ -146,7 +180,7 @@ function openItemModal(itemId) {
         if (item.status === 'found') {
             actionContainer.innerHTML = `
     <button class="claim-btn" onclick="openClaimModal('${item._id}')">
-        <i class="fa-solid fa-shield-heart me-1"></i> Claim This Item
+        <i class="fa-solid fa-shield-halved me-1"></i> Claim This Item
     </button>
 `;
         } else {
@@ -163,7 +197,6 @@ function closeItemModal() {
     if (overlay) overlay.classList.remove('active');
 }
 
-// Close detail modal when clicking outside
 const modalOverlay = document.getElementById('itemModalOverlay');
 if (modalOverlay) {
     modalOverlay.addEventListener('click', function (e) {
@@ -175,20 +208,17 @@ if (modalOverlay) {
 function openClaimModal(itemId) {
     const token = localStorage.getItem('token');
     if (!token) {
-        showToast("Please log in first to submit an ownership claim.", "error");
-        window.location.href = "../login/login.html";   // ✅ lowercase
+        showToast('Please log in first to submit an ownership claim.', 'error');
+        window.location.href = '../login/login.html';
         return;
     }
 
-    // Look up the item safely (no string injection)
-    const item = allItems.find(i => i._id === itemId);
-    const itemName = item
-        ? (item.itemName || item.category || 'this item')
-        : 'this item';
+    const item = allItems.find((i) => i._id === itemId);
+    const itemName = item ? item.itemName || item.category || 'this item' : 'this item';
 
     closeItemModal();
     document.getElementById('claimItemId').value = itemId;
-    document.getElementById('modalItemNameText').innerText = itemName;  // textContent is safe
+    document.getElementById('modalItemNameText').textContent = itemName;
     document.getElementById('claimForm').reset();
 
     const claimModal = new bootstrap.Modal(document.getElementById('claimModal'));
@@ -197,45 +227,117 @@ function openClaimModal(itemId) {
 
 async function submitClaimForm(e) {
     e.preventDefault();
+    const net = window.LostKartNet;
     const token = localStorage.getItem('token');
     const itemId = document.getElementById('claimItemId').value;
+    const submitBtn = document.getElementById('claimSubmitBtn');
+    const originalBtnText = submitBtn ? submitBtn.textContent : 'Submit Claim';
 
-    // Use FormData for file transmission to Multer
-    const formData = new FormData();
-    formData.append('brand', document.getElementById('claimBrand').value.trim());
-    formData.append('uniqueMarks', document.getElementById('claimUniqueMarks').value.trim());
-    formData.append('distinctiveFeature', document.getElementById('claimDistinctiveFeature').value.trim());
-    formData.append('contentInside', document.getElementById('claimContentInside').value.trim());
-    formData.append('additionalInfo', document.getElementById('claimAdditionalInfo').value.trim());
+    const fields = {
+        brand: document.getElementById('claimBrand').value.trim(),
+        uniqueMarks: document.getElementById('claimUniqueMarks').value.trim(),
+        distinctiveFeature: document.getElementById('claimDistinctiveFeature').value.trim(),
+        contentInside: document.getElementById('claimContentInside').value.trim(),
+        additionalInfo: document.getElementById('claimAdditionalInfo').value.trim()
+    };
 
-    // File input for the bill or old photo
-    const fileInput = document.getElementById('claimProofImage');
-    if (fileInput && fileInput.files[0]) {
-        formData.append('proofImage', fileInput.files[0]);
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Submitting...';
     }
 
-    try {
-        const res = await fetch(`https://lostkart.onrender.com/api/items/${itemId}/claim`, {
-            method: 'POST',
-            headers: {
-                // Do NOT set 'Content-Type' here; browser sets multipart boundaries automatically
-                'Authorization': `Bearer ${token}`
-            },
-            body: formData
-        });
+    const formData = new FormData();
+    Object.entries(fields).forEach(([k, v]) => formData.append(k, v));
 
-        const data = await res.json();
-        if (res.ok) {
-            showToast("Your claim and proof image have been submitted! The administrator will review your details.", "success");
-            const modalEl = document.getElementById('claimModal');
-            const modalInstance = bootstrap.Modal.getInstance(modalEl);
-            if (modalInstance) modalInstance.hide();
+    let proofDataUrl = null;
+    let proofFileName = null;
+    const fileInput = document.getElementById('claimProofImage');
+    if (fileInput && fileInput.files && fileInput.files[0]) {
+        const rawProof = fileInput.files[0];
+        if (net) {
+            const compressed = await net.compressImageFile(rawProof, { maxSide: 1280, quality: 0.78 });
+            formData.append('proofImage', compressed.file, compressed.file.name || 'proof.jpg');
+            proofDataUrl = compressed.dataUrl;
+            proofFileName = compressed.file.name || 'proof.jpg';
         } else {
-            showToast(data.message || data.error || "Failed to submit claim.", "error");
+            formData.append('proofImage', rawProof);
+        }
+    }
+
+    const hideModal = () => {
+        const modalEl = document.getElementById('claimModal');
+        const modalInstance = window.bootstrap ? bootstrap.Modal.getInstance(modalEl) : null;
+        if (modalInstance) modalInstance.hide();
+    };
+
+    const queueClaimOffline = () => {
+        if (!net) return false;
+        const queued = net.enqueueSubmission({
+            endpoint: `/api/items/${itemId}/claim`,
+            method: 'POST',
+            bodyType: 'formdata',
+            typeLabel: 'Ownership Claim',
+            fields,
+            fileDataUrl: proofDataUrl,
+            fileName: proofFileName,
+            fileFieldName: 'proofImage'
+        });
+        if (queued) {
+            hideModal();
+            showToast(
+                'Weak or offline connection — your claim was saved safely and will submit automatically once connected!',
+                'warning'
+            );
+            return true;
+        }
+        return false;
+    };
+
+    try {
+        const fetcher = net
+            ? net.resilientFetch(
+                  `/api/items/${itemId}/claim`,
+                  {
+                      method: 'POST',
+                      headers: { Authorization: `Bearer ${token}` },
+                      body: formData
+                  },
+                  {
+                      retries: 2,
+                      timeoutMs: 14000,
+                      onRetry: (attempt, total) => {
+                          if (submitBtn) submitBtn.textContent = `Retrying (${attempt + 1}/${total})...`;
+                      }
+                  }
+              )
+            : fetch(`/api/items/${itemId}/claim`, {
+                  method: 'POST',
+                  headers: { Authorization: `Bearer ${token}` },
+                  body: formData
+              });
+
+        const res = await fetcher;
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+            showToast('Your claim has been submitted! The administrator will review your details.', 'success');
+            hideModal();
+        } else if (net && net.isRetryableStatus(res.status)) {
+            if (!queueClaimOffline()) {
+                showToast(data.message || data.error || 'Server busy. Please try again.', 'error');
+            }
+        } else {
+            showToast(data.message || data.error || 'Failed to submit claim.', 'error');
         }
     } catch (err) {
-        console.error("Claim error:", err);
-        showToast("Server error while submitting claim.", "error");
+        console.warn('Claim network error:', err);
+        if (!queueClaimOffline()) {
+            showToast('Could not reach the server while submitting your claim.', 'error');
+        }
+    } finally {
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = originalBtnText;
+        }
     }
 }
 
@@ -250,7 +352,6 @@ if (sortBtn) {
             return sortDescending ? dateB - dateA : dateA - dateB;
         });
 
-        // ✅ Read category from onclick attribute (not textContent)
         const activeBtn = document.querySelector('.cat-btn.active');
         let category = 'all';
         if (activeBtn) {
@@ -270,19 +371,11 @@ function escapeHtml(str) {
 
 document.addEventListener('DOMContentLoaded', fetchItems);
 
-// Back to Home Button
-
-document.addEventListener("DOMContentLoaded", function () {
-
-    const backHomeBtn = document.getElementById("backHomeBtn");
-
+document.addEventListener('DOMContentLoaded', function () {
+    const backHomeBtn = document.getElementById('backHomeBtn');
     if (backHomeBtn) {
-        backHomeBtn.addEventListener("click", function () {
-
-            window.location.href = "../homepage/index.html";
-
+        backHomeBtn.addEventListener('click', function () {
+            window.location.href = '../homepage/index.html';
         });
     }
-
 });
-

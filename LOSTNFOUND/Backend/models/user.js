@@ -49,6 +49,18 @@ const userSchema = new mongoose.Schema({
     blockReason: {
         type: String,
         default: ''
+    },
+    resetCodeHash: {
+        type: String,
+        default: null
+    },
+    resetCodeExpires: {
+        type: Date,
+        default: null
+    },
+    resetCodeAttempts: {
+        type: Number,
+        default: 0
     }
 },
     { timestamps: true });

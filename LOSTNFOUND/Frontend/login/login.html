@@ -10,9 +10,11 @@
         gtag('js', new Date());
     </script>
 
-
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <script src="../homepage/js/theme.js"></script>
     <script src="../homepage/js/toast.js" defer></script>
+    <script src="../homepage/js/networkForm.js" defer></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Login - LO$TKART</title>
@@ -20,43 +22,44 @@
     <link rel="stylesheet" href="../homepage/css/theme-utils.css">
 
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link href="https://fonts.googleapis.com/css2?family=Coiny&display=swap" rel="stylesheet">
 </head>
 
 <body>
     <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-T2D62K"
+    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-T2D62RFK"
     height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <!-- End Google Tag Manager (noscript) -->
     <div class="fullpage">
 
-        <!-- Toggle inside the container -->
-        <!-- <div class="page-controls" style="justify-content: flex-end;">
-            <button class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode">
+        <!-- Theme toggle inside the container -->
+        <div class="page-controls" style="justify-content: flex-end;">
+            <button type="button" class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">
                 <i class="fa-solid fa-moon"></i>
             </button>
-        </div> -->
+        </div>
 
-        <div class="flash">Find what you have just lost!!!</div>
-        <div class="logo"><a href="#uid"><img src="../Images/logo.jpg" alt="logo"></a></div>
+        <div class="flash">Find what you've lost!</div>
+        <div class="logo"><a href="#uid"><img src="../Images/logo.jpg" alt="LO$TKART Logo" decoding="async"></a></div>
 
         <form class="login" id="loginForm">
-            <label for="uid">Username/Email:</label><br>
-            <input id="uid" type="text" required><br>
+            <label for="uid">Email Address:</label><br>
+            <input id="uid" type="email" placeholder="Enter your registered email" autocomplete="email" required><br>
 
             <label for="pass">Password:</label><br>
             <div class="password-container">
-                <input id="pass" type="password" required>
-                <button type="button" id="togglePassword"><i class="fa-solid fa-eye-slash"></i></button>
+                <input id="pass" type="password" placeholder="Enter your password" autocomplete="current-password" required>
+                <button type="button" id="togglePassword" aria-label="Show password"><i class="fa-solid fa-eye-slash"></i></button>
             </div>
-            <br>
-            <div id="logdiv"><button type="submit" id="logbtn">Login</button></div>
+            <div class="forgot-password-row">
+                <a href="forgot-password.html" class="forgot-link">Forgot Password?</a>
+            </div>
+            <div id="logdiv" class="logdiv"><button type="submit" id="logbtn">Login</button></div>
         </form>
 
         <div class="register">New user? <a href="register.html">Register Now</a></div>
     </div>
 
-    <script src="login.js"></script>
+    <script src="login.js" defer></script>
     <script>
         const password = document.getElementById("pass");
         const togglePassword = document.getElementById("togglePassword");
@@ -65,9 +68,11 @@
                 if (password.type === "password") {
                     password.type = "text";
                     togglePassword.innerHTML = '<i class="fa-solid fa-eye"></i>';
+                    togglePassword.setAttribute("aria-label", "Hide password");
                 } else {
                     password.type = "password";
                     togglePassword.innerHTML = '<i class="fa-solid fa-eye-slash"></i>';
+                    togglePassword.setAttribute("aria-label", "Show password");
                 }
             });
         }

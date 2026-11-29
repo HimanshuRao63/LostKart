@@ -8,18 +8,21 @@ body {
     background-color: #fafbfc;
     color: #001f3f;
     min-height: 100vh;
+    padding-top: 75px;
     position: relative;
 }
 
 /* Navbar */
 .top-navbar {
-    position: sticky;
+    position: fixed;
     top: 0;
+    left: 0;
+    right: 0;
     z-index: 1030;
     width: 100%;
     min-height: 75px;
     padding: 10px 25px;
-    background-color: rgba(255, 255, 255, 0.95); /* Removed !important */
+    background-color: rgba(255, 255, 255, 0.95);
     border-bottom: 3px solid #ffcc00;
     display: flex;
     justify-content: space-between;

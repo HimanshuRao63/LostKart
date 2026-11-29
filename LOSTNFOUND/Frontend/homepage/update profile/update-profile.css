@@ -280,25 +280,36 @@ body {
    DARK MODE OVERRIDES FOR UPDATE PROFILE
 ========================================================= */
 [data-theme="dark"] .profile-card {
-    background: #1e293b !important;
-    border-color: #ffcc00 !important;
+    background: rgba(19, 30, 50, 0.92) !important;
+    border-color: rgba(148, 163, 184, 0.22) !important;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45) !important;
 }
 
 [data-theme="dark"] .profile-heading h1,
-[data-theme="dark"] .profile-heading p,
-[data-theme="dark"] .form-group label,
 [data-theme="dark"] .logo {
-    color: #ffffff !important;
+    color: #ffcc00 !important;
+}
+
+[data-theme="dark"] .form-group label {
+    color: #f8fafc !important;
+}
+
+[data-theme="dark"] .logo {
+    text-shadow: 0 2px 16px rgba(8, 13, 24, 0.95), 0 1px 4px rgba(0, 0, 0, 0.85);
+}
+
+[data-theme="dark"] .profile-heading p {
+    color: #94a3b8 !important;
 }
 
 [data-theme="dark"] .input-wrapper input {
-    background-color: #0f172a !important;
-    color: #ffffff !important;
-    border-color: #475569 !important;
+    background-color: #0b1220 !important;
+    color: #f8fafc !important;
+    border-color: rgba(148, 163, 184, 0.32) !important;
 }
 
 [data-theme="dark"] .input-wrapper input:read-only {
-    background-color: #1e293b !important;
+    background-color: #162238 !important;
     color: #94a3b8 !important;
 }
 
@@ -307,7 +318,7 @@ body {
 }
 
 [data-theme="dark"] .reset-btn {
-    background-color: #0f172a !important;
-    color: #ffffff !important;
-    border-color: #475569 !important;
+    background-color: #0b1220 !important;
+    color: #f8fafc !important;
+    border-color: rgba(148, 163, 184, 0.35) !important;
 }

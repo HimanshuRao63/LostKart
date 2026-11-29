@@ -64,26 +64,36 @@
         return;
     }
 
-    // 4. Verify the token with your backend (server.js -> token.js)
-    fetch("https://lostkart.onrender.com/api/auth/verify", {
+    // 4. Verify the token with your backend (with timeout for weak/offline networks)
+    const authController = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const authTimeout = authController
+        ? setTimeout(function () {
+              authController.abort();
+          }, 3200)
+        : null;
+
+    fetch("/api/auth/verify", {
         method: "GET",
         headers: {
             "Authorization": "Bearer " + token,
             "Content-Type": "application/json"
-        }
+        },
+        signal: authController ? authController.signal : undefined
     })
         .then(function (response) {
-            if (!response.ok) {
-                // Token is invalid or expired (401 / 403 from token.js)
+            if (authTimeout) clearTimeout(authTimeout);
+            if (response.status === 401 || response.status === 403) {
+                // Token is genuinely invalid or expired
                 redirectToLogin();
             } else {
-                // Token is valid! Show the webpage
+                // Valid token or temporary 5xx server hiccup — show page cleanly
                 document.documentElement.style.visibility = "visible";
             }
         })
         .catch(function (error) {
-            console.error("Auth check failed:", error);
-            // Fallback: if server is unreachable, show page if token syntax looks real
+            if (authTimeout) clearTimeout(authTimeout);
+            console.warn("Auth verify deferred (weak/offline network):", error && error.name);
+            // Fallback: allow cached session to open and fill forms offline
             document.documentElement.style.visibility = "visible";
         });
 
@@ -95,7 +105,7 @@
     }
     if (event.persisted) {
         // Re-verify on bfcache restore
-        fetch("https://lostkart.onrender.com/api/auth/verify", {
+        fetch("/api/auth/verify", {
             headers: { "Authorization": "Bearer " + getJwtToken() }
         }).then(r => { if (!r.ok) redirectToLogin(); });
     }
