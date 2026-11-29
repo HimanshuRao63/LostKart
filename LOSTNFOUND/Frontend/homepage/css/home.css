@@ -10,7 +10,7 @@
 /* BODY */
 body {
     margin: 0;
-    padding: 0;
+    padding: 75px 0 0;
     background-color: #f0f4f8;
     color: #444;
 }
@@ -136,15 +136,14 @@ body {
         gap: 15px; /* Adds space between the stacked buttons */
     }
     
-    /* This targets the link wrapping the button to make them exactly the width of the logo */
     .buttons a {
-        width: 180px; /* Logo is 160px + padding, so this matches perfectly */
+        width: 210px;
         display: block;
     }
     
     .buttons a button { 
-        width: 100%; /* Fills the 180px width */
-        padding: 15px; 
+        width: 100%;
+        padding: 14px; 
         font-size: 16px; 
     }
 }
@@ -471,30 +470,203 @@ body {
 
 /* Back to Top Button */
 #backToTopBtn {
-    display: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
     position: fixed;
-    bottom: 30px;
-    right: 30px;
+    bottom: 28px;
+    right: 28px;
     z-index: 99;
     background-color: #ffcc00;
     color: #001f3f;
     border: none;
     outline: none;
     cursor: pointer;
-    padding: 12px 16px;
     border-radius: 50%;
     font-size: 18px;
-    box-shadow: 0 4px 15px rgba(255, 204, 0, 0.4);
-    transition: all 0.3s ease;
+    box-shadow: 0 6px 18px rgba(255, 204, 0, 0.42);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(16px) scale(0.92);
+    pointer-events: none;
+    transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.28s ease, background-color 0.25s ease, color 0.25s ease;
+}
+
+#backToTopBtn.visible {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
 }
 
 #backToTopBtn:hover {
     background-color: #001f3f;
     color: #ffcc00;
-    transform: translateY(-5px);
+    transform: translateY(-4px) scale(1.04);
 }
 
-/* Responsive Footer */
+/* =========================================
+   DYNAMIC MOTION & LIVE CAMPUS STATS STRIP
+   ========================================= */
+.hero-logo-container {
+    animation: none !important;
+    transform: none !important;
+}
+
+.toptext {
+    transition: opacity 0.38s ease, transform 0.38s ease;
+    min-height: 1.5em;
+}
+
+.toptext.tagline-fade {
+    opacity: 0;
+    transform: translateY(6px);
+}
+
+/* Subtle shimmer sweep on primary Hero buttons */
+.buttons a button {
+    position: relative;
+    overflow: hidden;
+}
+
+.buttons a button::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -120%;
+    width: 65%;
+    height: 100%;
+    background: linear-gradient(110deg, transparent 0%, rgba(255, 255, 255, 0.28) 50%, transparent 100%);
+    transform: skewX(-20deg);
+    transition: left 0.55s ease;
+    pointer-events: none;
+}
+
+.buttons a button:hover::after {
+    left: 140%;
+}
+
+/* Live Campus Activity Strip */
+.hero-stats-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    max-width: 640px;
+    margin: 22px auto 0;
+    padding: 0 6px;
+}
+
+.hero-stat-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 14px 12px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(0, 31, 63, 0.12);
+    box-shadow: 0 8px 22px rgba(0, 31, 63, 0.08);
+    text-decoration: none;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease, border-color 0.28s ease;
+}
+
+.hero-stat-card:hover {
+    transform: translateY(-4px);
+    border-color: rgba(24, 91, 158, 0.38);
+    box-shadow: 0 12px 28px rgba(0, 31, 63, 0.14);
+}
+
+.hero-stat-value {
+    font-family: var(--font-heading) !important;
+    font-size: 1.65rem;
+    font-weight: 800;
+    line-height: 1.1;
+    color: #0c4a8a;
+}
+
+.hero-stat-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #52637a;
+    letter-spacing: 0.02em;
+}
+
+[data-theme="dark"] .hero-stat-card {
+    background: rgba(19, 30, 50, 0.88) !important;
+    border-color: rgba(148, 163, 184, 0.22) !important;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35) !important;
+}
+
+[data-theme="dark"] .hero-stat-card:hover {
+    border-color: rgba(255, 204, 0, 0.55) !important;
+}
+
+[data-theme="dark"] .hero-stat-value {
+    color: #ffcc00 !important;
+}
+
+[data-theme="dark"] .hero-stat-label {
+    color: #cbd5e1 !important;
+}
+
+/* Interactive Card Sheen & Staggered Entrance */
+.category-box,
+.step-box {
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.32s ease, border-color 0.32s ease, opacity 0.55s ease;
+}
+
+.category-box::before,
+.step-box::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(300px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 204, 0, 0.14), transparent 65%);
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    pointer-events: none;
+}
+
+.category-box:hover::before,
+.step-box:hover::before {
+    opacity: 1;
+}
+
+.category-box:hover i {
+    transform: scale(1.07) rotate(-4deg);
+}
+
+.category-box i {
+    transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease, color 0.3s ease;
+}
+
+.reveal .category-box,
+.reveal .step-box {
+    opacity: 0;
+    transform: translateY(22px);
+}
+
+.reveal.active .category-box,
+.reveal.active .step-box {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.reveal.active .category-container a:nth-child(2) .category-box,
+.reveal.active .step-box:nth-child(2) { transition-delay: 0.06s; }
+.reveal.active .category-container a:nth-child(3) .category-box,
+.reveal.active .step-box:nth-child(3) { transition-delay: 0.12s; }
+.reveal.active .category-container a:nth-child(4) .category-box { transition-delay: 0.18s; }
+.reveal.active .category-container a:nth-child(5) .category-box { transition-delay: 0.24s; }
+.reveal.active .category-container a:nth-child(6) .category-box { transition-delay: 0.3s; }
+
+/* Responsive Footer & Hero Stats */
 @media (max-width: 900px) {
     .lk-footer-row {
         grid-template-columns: 1fr 1fr;
@@ -502,6 +674,21 @@ body {
 }
 
 @media (max-width: 600px) {
+    .hero-stats-strip {
+        gap: 8px;
+        margin-top: 14px;
+    }
+    .hero-stat-card {
+        padding: 11px 6px;
+        border-radius: 13px;
+    }
+    .hero-stat-value {
+        font-size: 1.32rem;
+    }
+    .hero-stat-label {
+        font-size: 0.67rem;
+        white-space: nowrap;
+    }
     .lk-footer-row {
         grid-template-columns: 1fr;
         gap: 30px;
@@ -512,5 +699,19 @@ body {
     #backToTopBtn {
         bottom: 20px;
         right: 20px;
+        width: 44px;
+        height: 44px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .buttons a button::after,
+    .reveal,
+    .reveal .category-box,
+    .reveal .step-box {
+        animation: none !important;
+        transition: none !important;
+        opacity: 1 !important;
+        transform: none !important;
     }
 }

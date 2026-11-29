@@ -1,10 +1,14 @@
 const Item = require('../models/item');
 const User = require('../models/user');
 const Claim = require('../models/claim');
+const { memoryStore, isDbConnected } = require('../DB/memoryStore');
 
 // 1. Get all pending items awaiting approval
 exports.getPendingItems = async (req, res) => {
     try {
+        if (!isDbConnected()) {
+            return res.status(200).json(memoryStore.getPendingItems());
+        }
         const items = await Item.find({
             $or: [
                 { verificationStatus: 'pending' },
@@ -24,6 +28,9 @@ exports.getPendingItems = async (req, res) => {
 // 2. Get all items across all statuses (pending, approved, rejected, claimed)
 exports.getAllAdminItems = async (req, res) => {
     try {
+        if (!isDbConnected()) {
+            return res.status(200).json(memoryStore.getAllItems());
+        }
         const items = await Item.find()
             .populate('reportedBy', 'name email phone rollNo')
             .sort({ createdAt: -1 });
@@ -44,16 +51,22 @@ exports.moderateItem = async (req, res) => {
         // Accurately parse boolean false OR string "false"
         const shouldShowImage = !(showImage === false || showImage === 'false');
 
-        const updatedItem = await Item.findByIdAndUpdate(
-            req.params.id,
-            {
-                verificationStatus: status,
+        const updatedItem = isDbConnected()
+            ? await Item.findByIdAndUpdate(
+                req.params.id,
+                {
+                    verificationStatus: status,
+                    showImage: shouldShowImage,
+                    isVisible: isVisible,
+                    rejectionReason: rejectionReason || ''
+                },
+                { new: true }
+            )
+            : memoryStore.moderateItem(req.params.id, {
+                status,
                 showImage: shouldShowImage,
-                isVisible: isVisible,
-                rejectionReason: rejectionReason || ''
-            },
-            { new: true } // Returns the updated document
-        );
+                rejectionReason
+            });
 
         if (!updatedItem) {
             return res.status(404).json({ message: "Item not found" });
@@ -75,11 +88,13 @@ exports.moderateItem = async (req, res) => {
 exports.toggleItemVisibility = async (req, res) => {
     try {
         const { isVisible } = req.body;
-        const item = await Item.findByIdAndUpdate(
-            req.params.id,
-            { isVisible },
-            { new: true }
-        );
+        const item = isDbConnected()
+            ? await Item.findByIdAndUpdate(
+                req.params.id,
+                { isVisible },
+                { new: true }
+            )
+            : memoryStore.toggleItemVisibility(req.params.id, isVisible);
         res.status(200).json(item);
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -89,7 +104,11 @@ exports.toggleItemVisibility = async (req, res) => {
 // 5. Delete an item permanently
 exports.deleteItem = async (req, res) => {
     try {
-        await Item.findByIdAndDelete(req.params.id);
+        if (!isDbConnected()) {
+            memoryStore.deleteItem(req.params.id);
+        } else {
+            await Item.findByIdAndDelete(req.params.id);
+        }
         res.status(200).json({ message: 'Item deleted permanently' });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -100,18 +119,24 @@ exports.deleteItem = async (req, res) => {
 exports.setUserBlockStatus = async (req, res) => {
     try {
         const { isBlocked, blockReason } = req.body;
-        const user = await User.findByIdAndUpdate(
-            req.params.id,
-            { isBlocked, blockReason: blockReason || '' },
-            { new: true }
-        );
+        const user = isDbConnected()
+            ? await User.findByIdAndUpdate(
+                req.params.id,
+                { isBlocked, blockReason: blockReason || '' },
+                { new: true }
+            )
+            : memoryStore.updateUser(req.params.id, { isBlocked, blockReason: blockReason || '' });
 
         // Hide all items reported by this user if blocked
         if (!user) {
             return res.status(404).json({ message: "User not found." });
         }
         if (isBlocked) {
-            await Item.updateMany({ reportedBy: user._id }, { isVisible: false });
+            if (isDbConnected()) {
+                await Item.updateMany({ reportedBy: user._id }, { isVisible: false });
+            } else {
+                memoryStore.hideItemsByUser(user._id);
+            }
         }
 
         res.status(200).json({
@@ -124,10 +149,11 @@ exports.setUserBlockStatus = async (req, res) => {
 };
 
 // 7. Get all ownership claims
-// Add or replace these two functions in Backend/controllers/admincontroller.js:
-
 exports.getClaims = async (req, res) => {
     try {
+        if (!isDbConnected()) {
+            return res.status(200).json(memoryStore.getClaims());
+        }
         const claims = await Claim.find()
             .populate({
                 path: 'itemId',
@@ -150,7 +176,17 @@ exports.decideClaim = async (req, res) => {
     try {
         const { status, adminNotes } = req.body; // 'verified' or 'rejected'
 
-        // This only mutates status and adminNotes; all 5 fields and proofImageUrl remain in MongoDB permanently
+        if (!isDbConnected()) {
+            const claim = memoryStore.decideClaim(req.params.claimId, { status, adminNotes });
+            if (!claim) {
+                return res.status(404).json({ message: "Claim not found" });
+            }
+            return res.status(200).json({
+                message: `Claim marked as ${status}. Verification data preserved.`,
+                claim
+            });
+        }
+
         const claim = await Claim.findByIdAndUpdate(
             req.params.claimId,
             { status, adminNotes: adminNotes || '' },
@@ -162,7 +198,6 @@ exports.decideClaim = async (req, res) => {
         }
 
         if (status === 'verified') {
-            // Update item visibility in inventory, but do NOT delete the claim record
             await Item.findByIdAndUpdate(claim.itemId, {
                 verificationStatus: 'claimed',
                 isVisible: false

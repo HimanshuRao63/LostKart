@@ -12,30 +12,33 @@
     </script>
 
 
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <script src="../homepage/js/theme.js"></script>
     <script src="../homepage/js/toast.js" defer></script>
+    <script src="../homepage/js/networkForm.js" defer></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>LO$TKART - Inventory</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="inventory.css">
     <link rel="stylesheet" href="../homepage/css/theme-utils.css">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
 </head>
 
 <body>
     <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-T2D62K"
+    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-T2D62RFK"
     height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <!-- End Google Tag Manager (noscript) -->
     <div class="lost-page">
 
         <!-- Buttons inside the container -->
         <div class="page-controls" style="padding: 20px 20px 0 20px; margin-bottom: 0;">
-            <button type="button" id="backHomeBtn" class="back-home-btn"
+            <button type="button" id="backHomeBtn" class="back-home-btn" aria-label="Back to Home"
                 onclick="window.location.href='../homepage/index.html'">&lt;</button>
-            <button class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode">
+            <button type="button" class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">
                 <i class="fa-solid fa-moon"></i>
             </button>
         </div>
@@ -61,7 +64,7 @@
 
         <div class="sort-bar">
             <span>Sort by Date</span>
-            <button class="sort-btn" id="sortToggleBtn"><i class="fa-solid fa-arrow-down-short-wide"></i></button>
+            <button type="button" class="sort-btn" id="sortToggleBtn" aria-label="Toggle date sort order"><i class="fa-solid fa-arrow-down-short-wide"></i></button>
         </div>
 
         <main class="items-container" id="itemsContainer"></main>
@@ -70,8 +73,8 @@
     <!-- Modals -->
     <div class="modal-overlay" id="itemModalOverlay">
         <div class="modal-card">
-            <button class="modal-close-btn" onclick="closeItemModal()"><i class="fa-solid fa-xmark"></i></button>
-            <div class="modal-image-wrapper"><img id="modalItemImage" src="" alt="Item photo"></div>
+            <button type="button" class="modal-close-btn" aria-label="Close details" onclick="closeItemModal()"><i class="fa-solid fa-xmark"></i></button>
+            <div class="modal-image-wrapper"><img id="modalItemImage" src="" alt="Item photo" decoding="async"></div>
             <div class="modal-body">
                 <div class="modal-header-meta"><span class="modal-badge" id="modalItemType">Found</span>
                     <h2 id="modalItemName">Item Name</h2>
@@ -83,7 +86,7 @@
                             id="modalItemLocation">-</span></div>
                     <div class="detail-field"><span class="detail-label">Reported On</span><span class="detail-value"
                             id="modalItemDate">-</span></div>
-                    <div class="detail-field"><span class="detail-label">Colour</span><span class="detail-value"
+                    <div class="detail-field"><span class="detail-label">Color</span><span class="detail-value"
                             id="modalItemColour">-</span></div>
                 </div>
                 <div id="modalActionContainer"></div>
@@ -97,40 +100,40 @@
                 <div class="modal-header" style="background-color: #001f3f; color: #ffffff;">
                     <h5 class="modal-title fs-5"><i class="fa-solid fa-shield-halved text-warning me-2"></i> Claim
                         Ownership</h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close claim dialog"></button>
                 </div>
                 <form id="claimForm" onsubmit="submitClaimForm(event)">
                     <div class="modal-body p-4" style="background-color: var(--color-bg-body);">
                         <p class="text-muted small mb-3">Provide ownership details for <strong
                                 id="modalItemNameText">this item</strong>.</p>
                         <input type="hidden" id="claimItemId">
-                        <div class="mb-3"><label class="form-label fw-semibold small">1. Brand (Optional)</label><input
+                        <div class="mb-3"><label class="form-label fw-semibold small" for="claimBrand">1. Brand (Optional)</label><input
                                 type="text" class="form-control" id="claimBrand"></div>
-                        <div class="mb-3"><label class="form-label fw-semibold small">2. Unique Marks <span
+                        <div class="mb-3"><label class="form-label fw-semibold small" for="claimUniqueMarks">2. Unique Marks <span
                                     class="text-danger">*</span></label><input type="text" class="form-control"
                                 id="claimUniqueMarks" required></div>
-                        <div class="mb-3"><label class="form-label fw-semibold small">3. Distinctive Feature <span
+                        <div class="mb-3"><label class="form-label fw-semibold small" for="claimDistinctiveFeature">3. Distinctive Feature <span
                                     class="text-danger">*</span></label><input type="text" class="form-control"
                                 id="claimDistinctiveFeature" required></div>
-                        <div class="mb-3"><label class="form-label fw-semibold small">4. Content Inside</label><textarea
+                        <div class="mb-3"><label class="form-label fw-semibold small" for="claimContentInside">4. Contents Inside</label><textarea
                                 class="form-control" id="claimContentInside" rows="2"></textarea></div>
-                        <div class="mb-3"><label class="form-label fw-semibold small">5. Additional
+                        <div class="mb-3"><label class="form-label fw-semibold small" for="claimAdditionalInfo">5. Additional
                                 Info</label><textarea class="form-control" id="claimAdditionalInfo" rows="2"></textarea>
                         </div>
-                        <div class="mb-2"><label class="form-label fw-semibold small">Old Photo / Receipt</label><input
+                        <div class="mb-2"><label class="form-label fw-semibold small" for="claimProofImage">Old Photo / Receipt (Optional)</label><input
                                 type="file" class="form-control form-control-sm" id="claimProofImage" accept="image/*">
                         </div>
                     </div>
                     <div class="modal-footer bg-light">
                         <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
-                        <button type="submit" class="btn btn-primary btn-sm px-3"
-                            style="background-color: #003366;">Submit</button>
+                        <button type="submit" id="claimSubmitBtn" class="btn btn-primary btn-sm px-3"
+                            style="background-color: #003366;">Submit Claim</button>
                     </div>
                 </form>
             </div>
         </div>
     </div>
-    <script src="inventory.js"></script>
+    <script src="inventory.js" defer></script>
 </body>
 
 </html>

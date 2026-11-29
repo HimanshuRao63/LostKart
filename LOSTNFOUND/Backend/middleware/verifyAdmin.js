@@ -1,8 +1,11 @@
 const User = require('../models/user');
+const { memoryStore, isDbConnected } = require('../DB/memoryStore');
 
 const verifyAdmin = async (req, res, next) => {
     try {
-        const user = await User.findById(req.user.id);
+        const user = isDbConnected()
+            ? await User.findById(req.user.id)
+            : memoryStore.findUserById(req.user.id);
         if (!user || user.role !== 'admin') {
             return res.status(403).json({ message: 'Access denied. Administrator privileges required.' });
         }

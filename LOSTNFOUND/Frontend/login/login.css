@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
-
 * {
     box-sizing: border-box;
 }
@@ -13,7 +11,7 @@ body {
     align-items: center;
     justify-content: center;
     position: relative;
-    overflow-x: hidden;
+    overflow-x: clip;
 }
 
 /* =========================================================
@@ -34,7 +32,7 @@ body {
     width: 90%;
     max-width: 420px;
     border-radius: 24px;
-    padding: 45px 30px 35px; /* Slightly more top padding for the toggle */
+    padding: 62px 30px 35px; /* Breathing room below the top-right toggle */
     margin: 20px 0;
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
@@ -171,12 +169,32 @@ body {
 .password-container input {
     width: 100%;
     padding: 13px 48px 13px 15px;
+    margin-bottom: 8px;
+}
+
+.forgot-password-row {
+    display: flex;
+    justify-content: flex-end;
+    margin: 2px 0 14px;
+}
+
+.forgot-link {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #155a9f;
+    text-decoration: none;
+    transition: color 0.2s ease;
+}
+
+.forgot-link:hover {
+    color: #d9a700;
+    text-decoration: underline;
 }
 
 #togglePassword {
     position: absolute;
     right: 12px;
-    top: 50%;
+    top: calc(50% - 2px);
     transform: translateY(-50%);
     border: none;
     background: transparent;
@@ -285,7 +303,7 @@ body {
     .fullpage {
         width: 92%;
         min-height: auto;
-        padding: 28px 20px;
+        padding: 64px 20px 28px;
         margin: 16px 0;
         border-radius: 20px;
     }
@@ -304,17 +322,267 @@ body {
     }
 }
 
-/* Dark Mode specific overrides for Login */
-[data-theme="dark"] .fullpage {
-    background: #1e293b !important;
-    border-color: rgba(255, 255, 255, 0.1) !important;
+/* =========================================================
+   FORGOT PASSWORD FLOW COMPONENTS
+========================================================= */
+.fp-card {
+    max-width: 470px;
+    padding-top: 34px;
 }
-[data-theme="dark"] .flash { color: #f8fafc !important; }
+
+.fp-card .page-controls {
+    position: static;
+    width: 100%;
+    margin-bottom: 12px;
+}
+
+.fp-heading {
+    margin: 0 0 6px;
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #001f3f;
+    text-align: center;
+}
+
+.fp-subtitle {
+    margin: 0 0 18px;
+    font-size: 0.9rem;
+    line-height: 1.5;
+    color: #52637a;
+    text-align: center;
+}
+
+.fp-steps {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    margin-bottom: 20px;
+}
+
+.fp-step-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: rgba(0, 31, 63, 0.06);
+    color: #64748b;
+    border: 1px solid rgba(0, 31, 63, 0.1);
+}
+
+.fp-step-pill.active {
+    background: rgba(21, 90, 159, 0.12);
+    color: #001f3f;
+    border-color: rgba(21, 90, 159, 0.35);
+}
+
+.fp-step-pill.done {
+    background: rgba(22, 163, 74, 0.12);
+    color: #166534;
+    border-color: rgba(22, 163, 74, 0.35);
+}
+
+.fp-step-connector {
+    width: 24px;
+    height: 2px;
+    background: rgba(0, 31, 63, 0.16);
+}
+
+.reset-code-banner {
+    width: 100%;
+    padding: 14px 16px;
+    margin-bottom: 18px;
+    border-radius: 12px;
+    background: rgba(255, 204, 0, 0.14);
+    border: 1.5px solid rgba(217, 167, 0, 0.45);
+    text-align: center;
+}
+
+.reset-code-banner-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #6b4f00;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 6px;
+}
+
+.reset-code-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+}
+
+.reset-code-value {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important;
+    font-size: 1.5rem;
+    font-weight: 800;
+    letter-spacing: 0.22em;
+    color: #001f3f;
+}
+
+.copy-code-btn {
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(0, 31, 63, 0.25);
+    background: #ffffff;
+    color: #001f3f;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.copy-code-btn:hover {
+    background: #001f3f;
+    color: #ffffff;
+}
+
+.fp-secondary-btn {
+    margin-top: 10px;
+    width: 100%;
+    padding: 11px;
+    border-radius: 10px;
+    border: 1.5px solid rgba(0, 31, 63, 0.18);
+    background: transparent;
+    color: #001f3f;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.fp-secondary-btn:hover {
+    background: rgba(0, 31, 63, 0.06);
+}
+
+.fp-eye-btn {
+    position: absolute;
+    right: 10px;
+    top: calc(50% - 2px);
+    transform: translateY(-50%);
+    border: none;
+    background: transparent;
+    color: #64748b;
+    font-size: 1rem;
+    cursor: pointer;
+    padding: 6px;
+}
+
+.fp-strength-meter {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 2px 0 8px;
+}
+
+.fp-strength-track {
+    flex: 1;
+    height: 6px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.fp-strength-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    transition: width 0.25s ease, background-color 0.25s ease;
+}
+
+.fp-strength-label {
+    min-width: 54px;
+    text-align: right;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #64748b;
+}
+
+.fp-rules {
+    list-style: none;
+    margin: 0 0 14px;
+    padding: 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 10px;
+    font-size: 0.76rem;
+    color: #64748b;
+}
+
+.fp-rules li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.fp-rules li.valid { color: #16a34a; }
+.fp-rules li.invalid { color: #dc3545; }
+
+.fp-hidden { display: none !important; }
+
+/* Dark Mode specific overrides for Login & Forgot Password */
+[data-theme="dark"] .fullpage {
+    background: rgba(19, 30, 50, 0.92) !important;
+    border-color: rgba(148, 163, 184, 0.18) !important;
+}
+[data-theme="dark"] .flash,
+[data-theme="dark"] .fp-heading { color: #f8fafc !important; }
+[data-theme="dark"] .fp-subtitle { color: #94a3b8 !important; }
 [data-theme="dark"] .login label { color: #e2e8f0 !important; }
 [data-theme="dark"] .login input {
-    background: #0f172a !important;
+    background: #0b1220 !important;
     color: #ffffff !important;
-    border-color: #475569 !important;
+    border-color: rgba(148, 163, 184, 0.32) !important;
 }
-[data-theme="dark"] #togglePassword { color: #94a3b8 !important; }
+[data-theme="dark"] #togglePassword,
+[data-theme="dark"] .fp-eye-btn { color: #94a3b8 !important; }
+[data-theme="dark"] #togglePassword:hover,
+[data-theme="dark"] .fp-eye-btn:hover { color: #ffcc00 !important; }
 [data-theme="dark"] .register { color: #94a3b8 !important; }
+[data-theme="dark"] .fp-step-pill {
+    background: rgba(15, 23, 42, 0.8);
+    color: #94a3b8;
+    border-color: rgba(148, 163, 184, 0.2);
+}
+[data-theme="dark"] .fp-step-pill.active {
+    background: rgba(255, 204, 0, 0.14);
+    color: #ffcc00;
+    border-color: rgba(255, 204, 0, 0.45);
+}
+[data-theme="dark"] .fp-step-pill.done {
+    background: rgba(34, 197, 94, 0.16);
+    color: #86efac;
+    border-color: rgba(74, 222, 128, 0.4);
+}
+[data-theme="dark"] .fp-step-connector { background: rgba(148, 163, 184, 0.25); }
+[data-theme="dark"] .reset-code-banner {
+    background: rgba(255, 204, 0, 0.1);
+    border-color: rgba(255, 204, 0, 0.4);
+}
+[data-theme="dark"] .reset-code-banner-label { color: #fde047; }
+[data-theme="dark"] .reset-code-value { color: #ffffff; }
+[data-theme="dark"] .copy-code-btn {
+    background: #0b1220;
+    color: #ffcc00;
+    border-color: rgba(255, 204, 0, 0.5);
+}
+[data-theme="dark"] .copy-code-btn:hover {
+    background: #ffcc00;
+    color: #0b1220;
+}
+[data-theme="dark"] .fp-secondary-btn {
+    color: #e2e8f0;
+    border-color: rgba(148, 163, 184, 0.3);
+}
+[data-theme="dark"] .fp-secondary-btn:hover {
+    background: rgba(255, 255, 255, 0.06);
+}
+[data-theme="dark"] .fp-strength-track { background: #334155; }
+[data-theme="dark"] .fp-rules li.valid { color: #4ade80 !important; }
+[data-theme="dark"] .fp-rules li.invalid { color: #f87171 !important; }

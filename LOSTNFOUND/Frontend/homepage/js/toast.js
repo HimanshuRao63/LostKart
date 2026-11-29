@@ -16,16 +16,25 @@
     const ICONS = {
         success: 'fa-circle-check',
         error:   'fa-circle-exclamation',
+        warning: 'fa-triangle-exclamation',
         info:    'fa-circle-info'
     };
 
     window.showToast = function (message, type = 'info', duration = 3500) {
         const toast = document.createElement('div');
         toast.className = `toast toast-${type}`;
-        toast.innerHTML = `
-            <i class="fa-solid ${ICONS[type] || ICONS.info}"></i>
-            <div class="toast-body">${message}</div>
-        `;
+        toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+
+        const icon = document.createElement('i');
+        icon.className = `fa-solid ${ICONS[type] || ICONS.info}`;
+        icon.setAttribute('aria-hidden', 'true');
+
+        const body = document.createElement('div');
+        body.className = 'toast-body';
+        body.textContent = String(message || '');
+
+        toast.appendChild(icon);
+        toast.appendChild(body);
         host.appendChild(toast);
 
         setTimeout(function () {

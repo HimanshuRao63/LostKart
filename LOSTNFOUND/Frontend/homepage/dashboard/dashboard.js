@@ -30,13 +30,33 @@ async function loadReports() {
             return;
         }
 
-        const response = await fetch("https://lostkart.onrender.com/api/items/my-reports", {
-            method: "GET",
-            headers: {
-                "Authorization": `Bearer ${token}`,
-                "Content-Type": "application/json"
-            }
-        });
+        const net = window.LostKartNet;
+        const containerEl = document.querySelector(".container");
+        if (net && containerEl) {
+            net.mountOutboxBanner(containerEl);
+        }
+
+        const fetcher = net
+            ? net.resilientFetch(
+                  "/api/items/my-reports",
+                  {
+                      method: "GET",
+                      headers: {
+                          "Authorization": `Bearer ${token}`,
+                          "Content-Type": "application/json"
+                      }
+                  },
+                  { retries: 2, timeoutMs: 9000 }
+              )
+            : fetch("/api/items/my-reports", {
+                  method: "GET",
+                  headers: {
+                      "Authorization": `Bearer ${token}`,
+                      "Content-Type": "application/json"
+                  }
+              });
+
+        const response = await fetcher;
 
         if (!response.ok) {
             throw new Error(`Server returned status ${response.status}`);
@@ -63,34 +83,68 @@ async function loadReports() {
                 ? new Date(rawDate).toLocaleDateString("en-GB")
                 : "N/A";
 
+            const rawCat = String(item.category || "Other");
+            const displayCategory = rawCat.toLowerCase() === "stationary" ? "Stationery" : rawCat;
+
             return {
                 name: String(item.itemName || item.title || item.name || "Unnamed Item"),
-                category: String(item.category || "Other"),
+                category: displayCategory,
                 type: displayType,
                 date: formattedDate,
                 status: displayStatus
             };
         });
 
+        if (net) net.saveApiCache("my_reports", reports);
         updateSummaryCards(reports);
         renderTable(reports);
 
     } catch (err) {
-        console.error("Error loading dashboard data:", err);
+        console.warn("Error loading dashboard data:", err);
+        const net = window.LostKartNet;
+        const cached = net ? net.loadApiCache("my_reports") : null;
+        if (Array.isArray(cached) && cached.length > 0) {
+            reports = cached;
+            updateSummaryCards(reports);
+            renderTable(reports);
+            if (typeof showToast === "function") {
+                showToast("Showing your saved reports while connection recovers.", "info");
+            }
+            return;
+        }
         reportTable.innerHTML = "";
         noResults.style.display = "block";
-        noResults.textContent = "Could not load reports. Make sure your backend server is running on port 5000.";
+        noResults.textContent = "Could not load your reports right now. Please check your internet connection and try again.";
     }
 }
 
 /**
- * 2. Update summary card counts
+ * 2. Update summary card counts (with smooth count-up animation)
  */
+function animateKpi(el, target) {
+    if (!el) return;
+    const safeTarget = Math.max(0, Number(target) || 0);
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced || safeTarget === 0) {
+        el.textContent = String(safeTarget);
+        return;
+    }
+    const duration = 560;
+    const start = performance.now();
+    function tick(now) {
+        const progress = Math.min(1, (now - start) / duration);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        el.textContent = String(Math.round(safeTarget * eased));
+        if (progress < 1) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+}
+
 function updateSummaryCards(data) {
-    totalCountEl.textContent = data.length;
-    pendingCountEl.textContent = data.filter(r => r.status.toLowerCase() === "pending").length;
-    approvedCountEl.textContent = data.filter(r => r.status.toLowerCase() === "approved").length;
-    resolvedCountEl.textContent = data.filter(r => r.status.toLowerCase() === "resolved").length;
+    animateKpi(totalCountEl, data.length);
+    animateKpi(pendingCountEl, data.filter(r => r.status.toLowerCase() === "pending").length);
+    animateKpi(approvedCountEl, data.filter(r => r.status.toLowerCase() === "approved").length);
+    animateKpi(resolvedCountEl, data.filter(r => r.status.toLowerCase() === "resolved").length);
 }
 
 /**

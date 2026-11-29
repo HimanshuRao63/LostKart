@@ -12,19 +12,31 @@ body {
     align-items: center;
     padding: 30px;
     position: relative;
-    overflow-x: hidden;
+    overflow-x: clip;
 }
 
 .form-container {
     width: 100%;
     max-width: 600px;
-    background: rgba(255, 255, 255, 0.92);
+    background: rgba(255, 255, 255, 0.94);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     padding: 35px;
     border-radius: 18px;
     border: 1px solid rgba(0, 31, 63, 0.1);
     box-shadow: 0 12px 35px rgba(0, 31, 63, 0.12);
+    animation: lkCardRise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes lkCardRise {
+    from {
+        opacity: 0;
+        transform: translateY(16px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 h1 {
@@ -52,8 +64,8 @@ h1::after {
 
 .subtitle {
     text-align: center;
-    color: #777;
-    margin-bottom: 30px;
+    color: #64748b;
+    margin-bottom: 28px;
 }
 
 .form-group {
@@ -68,54 +80,162 @@ label {
     margin-bottom: 8px;
 }
 
-/* Upload Box */
+/* Dual Camera + Gallery Upload Box */
 .upload-box {
     position: relative;
     width: 100%;
-    height: 190px;
+    min-height: 195px;
+    padding: 22px 18px;
     border: 2px dashed #b9c2d0;
     border-radius: 14px;
-    background: rgba(250, 251, 252, 0.85);
+    background: rgba(250, 251, 252, 0.88);
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    cursor: pointer;
     text-align: center;
-    transition: 0.3s;
+    transition: border-color 0.25s ease, background 0.25s ease, transform 0.2s ease;
 }
 
-.upload-box:hover {
-    border-color: #4f46e5;
-    background: #f5f5ff;
+.upload-box:hover,
+.upload-box.drag-over {
+    border-color: #185b9e;
+    background: #f0f6ff;
 }
 
 .upload-icon {
-    font-size: 40px;
-    margin-bottom: 10px;
+    font-size: 34px;
+    color: #185b9e;
+    margin-bottom: 8px;
 }
 
 .upload-box p {
-    color: #444;
-    font-size: 16px;
-    margin-bottom: 5px;
+    color: #1e293b;
+    font-size: 15px;
+    font-weight: 600;
+    margin-bottom: 4px;
 }
 
 .upload-text {
-    color: #999;
+    color: #64748b;
+    font-size: 12.5px;
+    margin-bottom: 14px;
+}
+
+.photo-action-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+}
+
+.photo-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    border: 1.5px solid transparent;
+    transition: transform 0.2s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+}
+
+.photo-btn-camera {
+    background: linear-gradient(135deg, #185b9e 0%, #012c56 100%);
+    color: #ffffff;
+    box-shadow: 0 4px 12px rgba(1, 44, 86, 0.2);
+}
+
+.photo-btn-camera:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 7px 16px rgba(1, 44, 86, 0.28);
+}
+
+.photo-btn-gallery {
+    background: #ffffff;
+    color: #0f3d70;
+    border-color: #cbd5e1;
+}
+
+.photo-btn-gallery:hover {
+    background: #eef4fb;
+    border-color: #185b9e;
+    transform: translateY(-2px);
+}
+
+.visually-hidden-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* Preview Card */
+.preview-card {
+    margin-bottom: 22px;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid #d5d9e0;
+    background: #f8fafc;
+}
+
+.preview-card img {
+    display: block;
+    width: 100%;
+    max-height: 280px;
+    object-fit: contain;
+    background: #eef2f6;
+}
+
+.preview-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
     font-size: 13px;
 }
 
-.upload-box input {
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
+.photo-meta {
+    color: #475569;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.remove-photo-btn {
+    border: 1px solid rgba(220, 38, 38, 0.28);
+    background: rgba(220, 38, 38, 0.08);
+    color: #dc2626;
+    font-size: 12.5px;
+    font-weight: 700;
+    padding: 6px 12px;
+    border-radius: 8px;
     cursor: pointer;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.remove-photo-btn:hover {
+    background: rgba(220, 38, 38, 0.16);
+    transform: translateY(-1px);
 }
 
 .required {
-    color: red;
+    color: #dc2626;
     font-weight: bold;
     font-size: 18px;
 }
@@ -131,14 +251,14 @@ textarea {
     font-size: 15px;
     outline: none;
     background: white;
-    transition: 0.3s;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 
 input[type="text"]:focus,
 select:focus,
 textarea:focus {
-    border-color: #4f46e5;
-    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+    border-color: #185b9e;
+    box-shadow: 0 0 0 3px rgba(24, 91, 158, 0.14);
 }
 
 select {
@@ -149,22 +269,29 @@ textarea {
     resize: vertical;
 }
 
-/* Button */
-button {
+/* Submit Button */
+.submit-btn {
     width: 100%;
     padding: 14px;
     border: none;
     border-radius: 10px;
-    background: #4f46e5;
+    background: linear-gradient(135deg, #185b9e 0%, #012c56 100%);
     color: white;
     font-size: 16px;
     font-weight: bold;
     cursor: pointer;
-    transition: 0.3s;
+    transition: transform 0.25s ease, box-shadow 0.25s ease, opacity 0.2s ease;
 }
 
-button:hover {
-    background: #3730a3;
+.submit-btn:hover:not(:disabled) {
+    background: linear-gradient(135deg, #003366 0%, #001f3f 100%);
+    transform: translateY(-1px);
+    box-shadow: 0 8px 20px rgba(1, 44, 86, 0.25);
+}
+
+.submit-btn:disabled {
+    opacity: 0.72;
+    cursor: not-allowed;
 }
 
 /* Mobile */
@@ -180,6 +307,12 @@ button:hover {
     h1 {
         font-size: 27px;
     }
+
+    .photo-action-btn {
+        flex: 1 1 130px;
+        padding: 10px 12px;
+        font-size: 13.5px;
+    }
 }
 
 /* Dark Mode specific overrides for Found */
@@ -187,17 +320,54 @@ button:hover {
     background: #1e293b !important;
     border-color: rgba(255, 255, 255, 0.1) !important;
 }
-[data-theme="dark"] h1 { color: #f8fafc !important; }
+[data-theme="dark"] h1 { color: #ffcc00 !important; }
 [data-theme="dark"] h1::after { background: linear-gradient(90deg, #ffcc00, #d8b529); }
-[data-theme="dark"] label { color: #e2e8f0 !important; }
+[data-theme="dark"] label { color: #fde68a !important; }
 [data-theme="dark"] .subtitle { color: #94a3b8 !important; }
 [data-theme="dark"] .upload-box { background: #0f172a !important; border-color: #475569 !important; }
+[data-theme="dark"] .upload-box:hover,
+[data-theme="dark"] .upload-box.drag-over { border-color: #ffcc00 !important; background: #142033 !important; }
+[data-theme="dark"] .upload-icon { color: #ffcc00 !important; }
 [data-theme="dark"] .upload-box p { color: #e2e8f0 !important; }
 [data-theme="dark"] .upload-box .upload-text { color: #94a3b8 !important; }
-[data-theme="dark"] input[type="text"], 
-[data-theme="dark"] select, 
+[data-theme="dark"] .photo-btn-camera {
+    background: linear-gradient(135deg, #ffcc00 0%, #d8b529 100%) !important;
+    color: #0b1120 !important;
+}
+[data-theme="dark"] .photo-btn-gallery {
+    background: #1e293b !important;
+    color: #fde68a !important;
+    border-color: rgba(255, 204, 0, 0.35) !important;
+}
+[data-theme="dark"] .photo-btn-gallery:hover {
+    background: #273449 !important;
+    border-color: #ffcc00 !important;
+}
+[data-theme="dark"] .preview-card {
+    background: #0f172a !important;
+    border-color: #334155 !important;
+}
+[data-theme="dark"] .preview-card img {
+    background: #020617 !important;
+}
+[data-theme="dark"] .photo-meta {
+    color: #cbd5e1 !important;
+}
+[data-theme="dark"] .remove-photo-btn {
+    color: #fca5a5 !important;
+    border-color: rgba(248, 113, 113, 0.35) !important;
+    background: rgba(239, 68, 68, 0.14) !important;
+}
+[data-theme="dark"] input[type="text"],
+[data-theme="dark"] select,
 [data-theme="dark"] textarea {
     background: #0f172a !important;
     color: #ffffff !important;
     border-color: #475569 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .form-container {
+        animation: none;
+    }
 }

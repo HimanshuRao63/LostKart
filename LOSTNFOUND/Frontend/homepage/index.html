@@ -10,9 +10,14 @@
         gtag('js', new Date());
     </script>
 
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <script src="./js/theme.js"></script>
     <script src="./authGuard.js"></script>
     <script src="./js/toast.js" defer></script>
+    <script src="./js/networkForm.js" defer></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <!-- Primary SEO Meta Tags -->
@@ -44,13 +49,12 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 
-    <link rel="stylesheet" href="./css/style.css">
-    <link rel="stylesheet" href="./css/home.css">
-    <link rel="stylesheet" href="./css/howitworks.css">
-    <link rel="stylesheet" href="./css/about.css">
-    <link rel="stylesheet" href="./css/theme-utils.css">
+    <link rel="stylesheet" href="./css/style.css?v=4">
+    <link rel="stylesheet" href="./css/home.css?v=4">
+    <link rel="stylesheet" href="./css/howitworks.css?v=4">
+    <link rel="stylesheet" href="./css/about.css?v=4">
+    <link rel="stylesheet" href="./css/theme-utils.css?v=4">
 
-    <!-- SEO: JSON-LD Structured Data for FAQ -->
     <!-- SEO: JSON-LD Structured Data for FAQ -->
     <script type="application/ld+json">
     {
@@ -94,10 +98,10 @@
     </script>
 </head>
 
-<body>
+<body class="has-fixed-navbar">
     
     <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-T2D62K"
+    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-T2D62RFK"
     height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <!-- End Google Tag Manager (noscript) -->
     
@@ -106,7 +110,7 @@
     <nav class="navbar top-navbar">
         <div class="container-fluid top-navbar-container">
             <a class="navbar-brand" href="index.html">
-                <img src="../Images/logo.jpg" alt="LO$TKART Logo" width="30" height="24" class="me-2"
+                <img src="../Images/logo.jpg" alt="LO$TKART Logo" width="30" height="24" decoding="async" class="me-2"
                     onerror="this.style.display='none'">
                 LO$TKART
             </a>
@@ -126,30 +130,31 @@
                     </div>
                 </div>
                 <a href="index.html" class="top-nav-btn"><i class="fa-solid fa-house"></i> Home</a>
-                <a href="#categories" class="top-nav-btn"><i class="fa-solid fa-layer-group"></i> Category</a>
+                <a href="#categories" class="top-nav-btn"><i class="fa-solid fa-layer-group"></i> Categories</a>
                 <a href="#about" class="top-nav-btn"><i class="fa-solid fa-circle-info"></i> About</a>
                 <a href="#how-it-works" class="top-nav-btn"><i class="fa-solid fa-gears"></i> How It Works</a>
                 <a href="#faq" class="top-nav-btn"><i class="fa-solid fa-circle-question"></i> FAQ</a>
             </div>
 
             <div class="mobile-nav-controls">
-                <button class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode">
+                <button type="button" class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">
                     <i class="fa-solid fa-moon"></i>
                 </button>
 
                 <button class="navbar-toggler top-menu-toggle" type="button" data-bs-toggle="offcanvas"
-                    data-bs-target="#mobileNavbarDrawer">
+                    data-bs-target="#mobileNavbarDrawer" aria-label="Toggle navigation menu">
                     <span class="navbar-toggler-icon"></span>
                 </button>
             </div>
         </div>
+        <div id="lkScrollProgress" class="lk-scroll-progress" aria-hidden="true"></div>
     </nav>
 
     <!-- MOBILE DRAWER -->
     <div class="offcanvas offcanvas-end mobile-navbar-drawer" tabindex="-1" id="mobileNavbarDrawer">
         <div class="offcanvas-header">
             <h5 class="offcanvas-title">LO$TKART</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="offcanvas"></button>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close navigation menu"></button>
         </div>
         <div class="offcanvas-body">
             <nav class="mobile-nav-links">
@@ -174,23 +179,39 @@
         </div>
     </div>
 
-    <!-- ✅ FIXED: Uses class for light/dark mode visibility -->
-    <div id="userGreeting" class="user-greeting"></div>
-
     <!-- HERO -->
-    <div class="hero-logo-container">
-        <img src="../Images/logo.jpg" alt="LO$TKART Logo">
-    </div>
-    <div class="toptext">Report what you found, track what you lost.</div>
-    <div class="buttons">
-        <a href="../Report/found.html"><button id="found" type="button">Found</button></a>
-        <a href="../Report/Lost.html"><button id="lost" type="button">Lost</button></a>
-    </div>
+    <section class="hero-surface">
+        <div id="userGreeting" class="user-greeting"></div>
+        <div class="hero-logo-container">
+            <img src="../Images/logo.jpg" alt="LO$TKART Logo" decoding="async" fetchpriority="high">
+        </div>
+        <div class="toptext" id="heroTagline">Report what you found, track what you lost.</div>
+        <div class="buttons">
+            <a href="../Report/found.html"><button id="found" type="button">Found</button></a>
+            <a href="../Report/Lost.html"><button id="lost" type="button">Lost</button></a>
+        </div>
+        <div class="hero-stats-strip" aria-label="Live Campus Inventory Highlights">
+            <a href="../Inventory/inventory.html?category=all" class="hero-stat-card">
+                <span class="hero-stat-value" id="statTotalItems">0</span>
+                <span class="hero-stat-label">Active Listings</span>
+            </a>
+            <a href="../Inventory/inventory.html?category=all" class="hero-stat-card">
+                <span class="hero-stat-value" id="statFoundItems">0</span>
+                <span class="hero-stat-label">Found Items</span>
+            </a>
+            <a href="../Inventory/inventory.html?category=all" class="hero-stat-card">
+                <span class="hero-stat-value" id="statLostItems">0</span>
+                <span class="hero-stat-label">Lost Reports</span>
+            </a>
+        </div>
+    </section>
 
     <!-- CATEGORIES -->
     <section class="categories reveal" id="categories">
-        <h2>CATEGORIES</h2>
-        <p>Find items according to their category</p>
+        <div class="section-heading-panel">
+            <h2>CATEGORIES</h2>
+            <p>Find items according to their category</p>
+        </div>
         <div class="category-container">
             <a href="../Inventory/inventory.html?category=all">
                 <div class="category-box"><i class="fa-solid fa-shapes"></i>
@@ -235,7 +256,7 @@
             <a href="../Inventory/inventory.html?category=other">
                 <div class="category-box"><i class="fa-solid fa-folder-open"></i>
                     <div>
-                        <h3>Others</h3>
+                        <h3>Other</h3>
                         <p>Other Lost and Found Items</p>
                     </div>
                 </div>
@@ -245,11 +266,13 @@
 
     <!-- ABOUT -->
     <section class="about reveal" id="about">
-        <h1>ABOUT LO$TKART</h1>
-        <p class="intro">
-            LO$TKART is a Lost and Found website that helps
-            people find their lost items easily.
-        </p>
+        <div class="section-heading-panel">
+            <h1>ABOUT LO$TKART</h1>
+            <p class="intro">
+                LO$TKART is a Lost and Found website that helps
+                people find their lost items easily.
+            </p>
+        </div>
         <div class="about-box">
             <h2>What is LO$TKART?</h2>
             <p>
@@ -268,22 +291,24 @@
                 <li>Report Lost Items</li>
                 <li>Search for Lost Items</li>
                 <li>Find Found Items</li>
-                <li>Easy to use website</li>
+                <li>Easy-to-use platform</li>
             </ul>
         </div>
     </section>
 
     <!-- HOW IT WORKS -->
     <section class="how-it-works reveal" id="how-it-works">
-        <h1>HOW IT WORKS</h1>
-        <p class="intro">
-            Follow these simple steps to find or report your lost items.
-        </p>
+        <div class="section-heading-panel">
+            <h1>HOW IT WORKS</h1>
+            <p class="intro">
+                Follow these simple steps to find or report your lost items.
+            </p>
+        </div>
         <div class="steps">
             <div class="step-box">
                 <div class="number">1</div>
                 <h2>Report an Item</h2>
-                <p>Report your lost or found item by adding its name, category, location and other details.</p>
+                <p>Report your lost or found item by adding its name, category, location, and other details.</p>
             </div>
             <div class="step-box">
                 <div class="number">2</div>
@@ -298,78 +323,69 @@
         </div>
     </section>
 
-    <!-- FAQ SECTION -->
     <!-- SEO CONTENT SECTION -->
-    <section class="seo-content reveal" id="about-seo"
-        style="padding: 50px 7%; max-width: 1100px; margin: auto; text-align: left;">
-        <h2 style="color: #0056b3; font-family: var(--font-heading) !important; font-size: 2rem; margin-bottom: 20px;">
-            Welcome to LostKart: The Ultimate Lost and Found Portal
-        </h2>
+    <section class="seo-content reveal" id="about-seo">
+        <div class="seo-card">
+            <h2>Welcome to LostKart: The Ultimate Lost and Found Portal</h2>
 
-        <p style="color: #444; line-height: 1.8; font-size: 16px; margin-bottom: 20px;">
-            Losing a personal item—whether it's a smartphone, a wallet, or important academic documents—can be a highly
-            stressful experience, especially when you are navigating a busy campus. At <strong>LostKart</strong>, we
-            believe that recovering your belongings should be simple, secure, and stress-free. As the leading
-            <strong>lost and found portal</strong>, our mission is to bridge the gap between people who lose items and
-            those who find them.
-        </p>
+            <p>
+                Losing a personal item—whether it's a smartphone, a wallet, or important academic documents—can be a highly
+                stressful experience, especially when you are navigating a busy campus. At <strong>LostKart</strong>, we
+                believe that recovering your belongings should be simple, secure, and stress-free. As the leading
+                <strong>lost and found portal</strong>, our mission is to bridge the gap between people who lose items and
+                those who find them.
+            </p>
 
-        <h3
-            style="color: #001f3f; font-family: var(--font-heading) !important; font-size: 1.4rem; margin: 25px 0 15px;">
-            The Best Lost and Found for College Students
-        </h3>
-        <p style="color: #444; line-height: 1.8; font-size: 16px; margin-bottom: 20px;">
-            Campus life is dynamic. Students are constantly moving between lecture halls, libraries, cafeterias, and
-            sports complexes. With thousands of students carrying similar-looking backpacks, water bottles, and
-            electronics, it is incredibly easy for items to get mixed up or left behind. Traditional methods of finding
-            lost items—like asking around, posting on chaotic social media groups, or checking a dusty security desk—are
-            often ineffective.
-        </p>
-        <p style="color: #444; line-height: 1.8; font-size: 16px; margin-bottom: 20px;">
-            That is where <strong>LostKart</strong> steps in. We have designed the ultimate <strong>lost and found for
-                college</strong> communities. Our platform provides a centralized, user-friendly database where students
-            can quickly report items they have lost and post details about items they have found. By utilizing our smart
-            search and categorization features, students can easily filter through items by location, date, and
-            category.
-        </p>
+            <h3>The Best Lost and Found for College Students</h3>
+            <p>
+                Campus life is dynamic. Students are constantly moving between lecture halls, libraries, cafeterias, and
+                sports complexes. With thousands of students carrying similar-looking backpacks, water bottles, and
+                electronics, it is incredibly easy for items to get mixed up or left behind. Traditional methods of finding
+                lost items—like asking around, posting on chaotic social media groups, or checking a dusty security desk—are
+                often ineffective.
+            </p>
+            <p>
+                That is where <strong>LostKart</strong> steps in. We have designed the ultimate <strong>lost and found for
+                    college</strong> communities. Our platform provides a centralized, user-friendly database where students
+                can quickly report items they have lost and post details about items they have found. By utilizing our smart
+                search and categorization features, students can easily filter through items by location, date, and
+                category.
+            </p>
 
-        <h3
-            style="color: #001f3f; font-family: var(--font-heading) !important; font-size: 1.4rem; margin: 25px 0 15px;">
-            Connecting Communities: Lost and Found Delhi University
-        </h3>
-        <p style="color: #444; line-height: 1.8; font-size: 16px; margin-bottom: 20px;">
-            For students in the capital, we have tailored our services to act as a dedicated <strong>lost and found
-                Delhi University</strong> platform. Known for its sprawling campuses and massive student population, DU
-            requires a robust system to handle lost property. LostKart provides a seamless experience for North Campus,
-            South Campus, and off-campus students alike.
-        </p>
-        <p style="color: #444; line-height: 1.8; font-size: 16px; margin-bottom: 20px;">
-            But our platform isn't just about DU. Whether you are studying in Delhi, Mumbai, or anywhere else, our
-            secure platform is available for every college campus. The moment you realize an item is missing, you can
-            log in, fill out a quick report with details like the item's color, brand, and the location where it was
-            lost, and let the community do the rest.
-        </p>
+            <h3>Connecting Communities: Lost and Found Delhi University</h3>
+            <p>
+                For students in the capital, we have tailored our services to act as a dedicated <strong>lost and found
+                    Delhi University</strong> platform. Known for its sprawling campuses and massive student population, DU
+                requires a robust system to handle lost property. LostKart provides a seamless experience for North Campus,
+                South Campus, and off-campus students alike.
+            </p>
+            <p>
+                But our platform isn't just about DU. Whether you are studying in Delhi, Mumbai, or anywhere else, our
+                secure platform is available for every college campus. The moment you realize an item is missing, you can
+                log in, fill out a quick report with details like the item's color, brand, and the location where it was
+                lost, and let the community do the rest.
+            </p>
 
-        <h3
-            style="color: #001f3f; font-family: var(--font-heading) !important; font-size: 1.4rem; margin: 25px 0 15px;">
-            How the LostKart Portal Works
-        </h3>
-        <p style="color: #444; line-height: 1.8; font-size: 16px; margin-bottom: 20px;">
-            Our <strong>lost and found portal</strong> operates on a secure 'Claim and Verify' system. If you find an
-            item, you can upload it to the inventory. When someone claims it, they are required to submit specific proof
-            of ownership—such as hidden marks, contents inside a bag, or a phone's IMEI number. Once verified by our
-            administrators, the rightful owner is notified to collect their item safely. This prevents false claims and
-            ensures that your valuables are returned to the right person.
-        </p>
-        <p style="color: #444; line-height: 1.8; font-size: 16px; margin-bottom: 20px;">
-            Join the <strong>LostKart</strong> community today. Whether you need to report a lost ID card or hand over a
-            found set of keys, our platform is here to help you reconnect with what matters most.
-        </p>
+            <h3>How the LostKart Portal Works</h3>
+            <p>
+                Our <strong>lost and found portal</strong> operates on a secure 'Claim and Verify' system. If you find an
+                item, you can upload it to the inventory. When someone claims it, they are required to submit specific proof
+                of ownership—such as hidden marks, contents inside a bag, or a phone's IMEI number. Once verified by our
+                administrators, the rightful owner is notified to collect their item safely. This prevents false claims and
+                ensures that your valuables are returned to the right person.
+            </p>
+            <p>
+                Join the <strong>LostKart</strong> community today. Whether you need to report a lost ID card or hand over a
+                found set of keys, our platform is here to help you reconnect with what matters most.
+            </p>
+        </div>
     </section>
     <!-- FAQ SECTION (NESTED ACCORDIONS) -->
     <section class="faq reveal" id="faq">
-        <h1>FREQUENTLY ASKED QUESTIONS</h1>
-        <p class="intro">Everything you need to know about using LO$TKART.</p>
+        <div class="section-heading-panel">
+            <h1>FREQUENTLY ASKED QUESTIONS</h1>
+            <p class="intro">Everything you need to know about using LO$TKART.</p>
+        </div>
 
         <!-- Outer Accordion for Categories -->
         <div class="accordion faq-categories-accordion" id="faqCategories">
@@ -475,7 +491,7 @@
                                 </h3>
                                 <div id="q7" class="accordion-collapse collapse" data-bs-parent="#innerAccordionLost">
                                     <div class="accordion-body">Yes, the report form includes an optional image upload
-                                        option to help with identification.</div>
+                                        to help with identification.</div>
                                 </div>
                             </div>
                         </div>
@@ -662,8 +678,8 @@
             <div class="lk-footer-row">
                 <!-- Column 1: Brand & SEO Keywords -->
                 <div class="lk-footer-col">
-                    <a href="INDEX.html" class="lk-footer-brand">
-                        <img src="../Images/logo.jpg" alt="LO$TKART Logo">
+                    <a href="index.html" class="lk-footer-brand">
+                        <img src="../Images/logo.jpg" alt="LO$TKART Logo" loading="lazy" decoding="async">
                         LO$TKART
                     </a>
                     <p class="lk-footer-text">
@@ -682,7 +698,7 @@
                 <div class="lk-footer-col">
                     <h4 class="lk-footer-heading">Quick Links</h4>
                     <ul class="lk-footer-links">
-                        <li><a href="INDEX.html"><i class="fa-solid fa-angle-right"></i> Home</a></li>
+                        <li><a href="index.html"><i class="fa-solid fa-angle-right"></i> Home</a></li>
                         <li><a href="../Inventory/inventory.html"><i class="fa-solid fa-angle-right"></i> Search
                                 Inventory</a></li>
                         <li><a href="../Report/Lost.html"><i class="fa-solid fa-angle-right"></i> Report Lost Item</a>
@@ -728,75 +744,10 @@
     </footer>
 
     <!-- Back to Top Button -->
-    <button id="backToTopBtn" title="Go to top"><i class="fa-solid fa-arrow-up"></i></button>
+    <button id="backToTopBtn" type="button" title="Go to top" aria-label="Back to top"><i class="fa-solid fa-arrow-up"></i></button>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script>
-        document.addEventListener("DOMContentLoaded", function () {
-            const userStr = localStorage.getItem("lostkartUser");
-            if (userStr) {
-                try {
-                    const user = JSON.parse(userStr);
-                    const userName = user.name || user.fullName;
-                    if (userName) {
-                        const greetingEl = document.getElementById("userGreeting");
-                        greetingEl.innerHTML = `<i class="fa-solid fa-hand-wave" style="color: #ffcc00; margin-right: 8px;"></i> Welcome back, ${userName}!`;
-                    }
-                } catch (e) {
-                    console.log("Could not parse user for greeting");
-                }
-            }
-        });
-
-        function reveal() {
-            var reveals = document.querySelectorAll(".reveal");
-            for (var i = 0; i < reveals.length; i++) {
-                var windowHeight = window.innerHeight;
-                var elementTop = reveals[i].getBoundingClientRect().top;
-                if (elementTop < windowHeight - 100) reveals[i].classList.add("active");
-            }
-        }
-        window.addEventListener("scroll", reveal);
-        window.addEventListener("load", reveal);
-
-        document.querySelectorAll(".account-dropdown").forEach(function (dropdown) {
-            const toggle = dropdown.querySelector(".account-dropdown-toggle");
-            toggle.addEventListener("click", function (event) {
-                event.stopPropagation();
-                document.querySelectorAll(".account-dropdown").forEach(function (other) {
-                    if (other !== dropdown) {
-                        other.classList.remove("open");
-                    }
-                });
-                dropdown.classList.toggle("open");
-            });
-        });
-        document.addEventListener("click", function () {
-            document.querySelectorAll(".account-dropdown").forEach(function (dropdown) {
-                dropdown.classList.remove("open");
-            });
-        });
-
-        document.querySelectorAll('.mobile-nav-btn').forEach(function (link) {
-            link.addEventListener('click', function (e) {
-                const targetId = this.getAttribute('href');
-                if (targetId && targetId.startsWith('#')) {
-                    e.preventDefault();
-                    const drawerElement = document.getElementById('mobileNavbarDrawer');
-                    const drawer = bootstrap.Offcanvas.getInstance(drawerElement);
-                    if (drawer) drawer.hide();
-                    setTimeout(() => {
-                        const targetElement = document.querySelector(targetId);
-                        if (targetElement) {
-                            const yOffset = -75;
-                            const y = targetElement.getBoundingClientRect().top + window.pageYOffset + yOffset;
-                            window.scrollTo({ top: y, behavior: 'smooth' });
-                        }
-                    }, 300);
-                }
-            });
-        });
-    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
+    <script src="./script.js" defer></script>
 </body>
 
 </html>

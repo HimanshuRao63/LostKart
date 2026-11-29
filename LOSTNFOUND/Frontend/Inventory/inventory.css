@@ -1,7 +1,26 @@
 /* =========================================================
-   FONTS & DESIGN TOKENS
+   DESIGN TOKENS & CARD ANIMATIONS
 ========================================================= */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
+@keyframes lkItemFadeUp {
+    from {
+        opacity: 0;
+        transform: translateY(14px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.item-card {
+    animation: lkItemFadeUp 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .item-card {
+        animation: none;
+    }
+}
 
 :root {
     --color-navy-900: #001428;
@@ -42,7 +61,7 @@ body {
     color: var(--color-navy-700);
     min-height: 100vh;
     position: relative;
-    overflow-x: hidden;
+    overflow-x: clip;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
@@ -256,6 +275,89 @@ body {
     font-size: 13px;
     color: var(--color-text-muted);
     line-height: 1.45;
+}
+
+.item-card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.item-card-title {
+    margin: 0 !important;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.item-status-badge {
+    font-size: 10px;
+    padding: 3px 9px;
+    border-radius: 9999px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    flex-shrink: 0;
+}
+
+.item-status-badge.status-lost {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.item-status-badge.status-found {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.item-meta {
+    margin: 0;
+    font-size: 12.5px;
+    color: #475569;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.item-meta-date {
+    margin: 6px 0 0;
+    font-size: 11.5px;
+    color: #64748b;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.item-meta i,
+.item-meta-date i {
+    font-size: 11px;
+    color: #64748b;
+}
+
+[data-theme="dark"] .item-status-badge.status-lost {
+    background: rgba(239, 68, 68, 0.22);
+    color: #fca5a5;
+    border: 1px solid rgba(248, 113, 113, 0.35);
+}
+
+[data-theme="dark"] .item-status-badge.status-found {
+    background: rgba(34, 197, 94, 0.2);
+    color: #86efac;
+    border: 1px solid rgba(74, 222, 128, 0.35);
+}
+
+[data-theme="dark"] .item-meta {
+    color: #cbd5e1 !important;
+}
+
+[data-theme="dark"] .item-meta-date,
+[data-theme="dark"] .item-meta i,
+[data-theme="dark"] .item-meta-date i {
+    color: #94a3b8 !important;
 }
 
 /* =========================================================

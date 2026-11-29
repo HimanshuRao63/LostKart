@@ -109,17 +109,18 @@
 
         /* Dark Mode Overrides */
         [data-theme="dark"] .legal-container {
-            background-color: #1e293b !important;
-            border-color: rgba(255, 255, 255, 0.1) !important;
+            background-color: rgba(19, 30, 50, 0.92) !important;
+            border-color: rgba(148, 163, 184, 0.18) !important;
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45) !important;
         }
 
-        [data-theme="dark"] .legal-container h1,
-        [data-theme="dark"] .legal-container h2 {
-            color: #f8fafc !important;
+        [data-theme="dark"] .legal-container h1 {
+            color: #ffcc00 !important;
         }
 
         [data-theme="dark"] .legal-container h2 {
-            border-bottom-color: #ffcc00 !important;
+            color: #fbbf24 !important;
+            border-bottom-color: rgba(255, 204, 0, 0.6) !important;
         }
 
         [data-theme="dark"] .legal-container p,
@@ -132,7 +133,7 @@
 
 <body>
     <!-- Google Tag Manager (noscript) -->
-    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-T2D62K" height="0" width="0"
+    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-T2D62RFK" height="0" width="0"
             style="display:none;visibility:hidden"></iframe></noscript>
     <!-- End Google Tag Manager (noscript) -->
 
@@ -142,8 +143,8 @@
 
             <!-- Back Button & Dark Mode Toggle placed inside the card -->
             <div class="page-controls">
-                <button type="button" class="back-home-btn" onclick="window.location.href='INDEX.html'">&lt;</button>
-                <button class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode">
+                <button type="button" class="back-home-btn" aria-label="Back to Home" onclick="window.location.href='index.html'">&lt;</button>
+                <button type="button" class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">
                     <i class="fa-solid fa-moon"></i>
                 </button>
             </div>

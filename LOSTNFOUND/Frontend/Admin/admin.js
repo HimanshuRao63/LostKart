@@ -1,10 +1,36 @@
-const API_BASE = 'https://lostkart.onrender.com/api/admin';
+const API_BASE = '/api/admin';
+
+const NO_PHOTO_SVG =
+    'data:image/svg+xml;charset=UTF-8,' +
+    encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">' +
+            '<rect width="160" height="160" fill="#e2e8f0"/>' +
+            '<path d="M52 104l20-24 16 18 12-14 20 20H52z" fill="#94a3b8"/>' +
+            '<circle cx="66" cy="64" r="9" fill="#94a3b8"/>' +
+            '</svg>'
+    );
+
+const adminState = {
+    activeTab: 'pending-section',
+    pendingItems: [],
+    claims: [],
+    allItems: [],
+    filters: {
+        pending: 'all',
+        pendingQuery: '',
+        claims: 'all',
+        claimsQuery: '',
+        all: 'all',
+        allQuery: ''
+    }
+};
+
+let modalState = null;
 
 function getAuthToken() {
     return localStorage.getItem('token') || '';
 }
 
-// Prevent XSS from user-submitted content
 function escapeHtml(text) {
     if (text === null || text === undefined) return '';
     const div = document.createElement('div');
@@ -12,349 +38,999 @@ function escapeHtml(text) {
     return div.innerHTML;
 }
 
-// Tab Switching
-function switchTab(tabId) {
-    document.getElementById('pending-section').classList.add('d-none');
-    document.getElementById('claims-section').classList.add('d-none');
-    document.getElementById('tab-pending-btn').classList.remove('active');
-    document.getElementById('tab-claims-btn').classList.remove('active');
+function formatCategory(cat) {
+    const raw = String(cat || 'Other').trim();
+    if (raw.toLowerCase() === 'stationary') return 'Stationery';
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
 
-    document.getElementById(tabId).classList.remove('d-none');
+function formatDate(dateVal) {
+    if (!dateVal) return 'N/A';
+    const d = new Date(dateVal);
+    if (Number.isNaN(d.getTime())) return 'N/A';
+    return d.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' });
+}
 
-    if (tabId === 'pending-section') {
-        document.getElementById('tab-pending-btn').classList.add('active');
-        loadPendingItems();
-    } else {
-        document.getElementById('tab-claims-btn').classList.add('active');
-        loadClaims();
+function formatDateTime(dateVal) {
+    if (!dateVal) return 'N/A';
+    const d = new Date(dateVal);
+    if (Number.isNaN(d.getTime())) return 'N/A';
+    return d.toLocaleString(undefined, {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit'
+    });
+}
+
+function safeImageSrc(url) {
+    if (!url || typeof url !== 'string') return NO_PHOTO_SVG;
+    const trimmed = url.trim();
+    if (
+        trimmed.startsWith('https://') ||
+        trimmed.startsWith('http://') ||
+        trimmed.startsWith('data:image/') ||
+        trimmed.startsWith('/')
+    ) {
+        return trimmed;
+    }
+    return NO_PHOTO_SVG;
+}
+
+function notify(message, type = 'info') {
+    if (typeof window.showToast === 'function') {
+        window.showToast(message, type);
     }
 }
 
-// 1. Fetch pending items
-async function loadPendingItems() {
-    const tableBody = document.getElementById('pendingTableBody');
-    const counter = document.getElementById('pendingCounter');
+async function adminFetch(path, options = {}) {
+    const headers = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${getAuthToken()}`,
+        ...(options.headers || {})
+    };
 
-    tableBody.innerHTML = `
-        <tr><td colspan="6" class="text-center py-4">
-            <span class="skeleton skeleton-title" style="width:50%;display:inline-block;"></span>
-        </td></tr>
-        <tr><td colspan="6" class="text-center py-4">
-            <span class="skeleton skeleton-title" style="width:40%;display:inline-block;"></span>
-        </td></tr>
-        <tr><td colspan="6" class="text-center py-4">
-            <span class="skeleton skeleton-title" style="width:45%;display:inline-block;"></span>
-        </td></tr>
+    const reqOpts = { ...options, headers };
+    const net = window.LostKartNet;
+    const res = net
+        ? await net.resilientFetch(`${API_BASE}${path}`, reqOpts, { retries: 1, timeoutMs: 12000 })
+        : await fetch(`${API_BASE}${path}`, reqOpts);
+
+    if (res.status === 401 || res.status === 403) {
+        notify('Admin session expired. Redirecting to login...', 'error');
+        setTimeout(() => {
+            localStorage.removeItem('token');
+            localStorage.removeItem('lostkartUser');
+            window.location.replace('../login/login.html');
+        }, 1200);
+        throw new Error('AUTH_EXPIRED');
+    }
+
+    return res;
+}
+
+/* =========================================================
+   PROFILE, NAVIGATION & SUMMARY COUNTERS
+   ========================================================= */
+function hydrateAdminProfile() {
+    try {
+        const raw = localStorage.getItem('lostkartUser');
+        if (!raw) return;
+        const user = JSON.parse(raw);
+        const nameEl = document.getElementById('adminProfileName');
+        const emailEl = document.getElementById('adminProfileEmail');
+        if (nameEl && user.name) nameEl.textContent = user.name;
+        if (emailEl && user.email) emailEl.textContent = user.email;
+    } catch (_) {
+        // Keep default labels
+    }
+}
+
+const TAB_COPY = {
+    'pending-section': {
+        title: 'Pending Verification',
+        subtitle: 'Review new student submissions before publishing them to campus inventory.'
+    },
+    'claims-section': {
+        title: 'Ownership Claims',
+        subtitle: 'Verify claimant answers and proof photos before handing over found items.'
+    },
+    'all-section': {
+        title: 'All Campus Listings',
+        subtitle: 'Manage visibility and cleanup across all reported lost and found items.'
+    }
+};
+
+function switchTab(tabId) {
+    if (!TAB_COPY[tabId]) return;
+    adminState.activeTab = tabId;
+
+    ['pending-section', 'claims-section', 'all-section'].forEach((id) => {
+        const section = document.getElementById(id);
+        if (section) section.classList.toggle('section-hidden', id !== tabId);
+    });
+
+    document.querySelectorAll('[data-tab]').forEach((btn) => {
+        btn.classList.toggle('active', btn.getAttribute('data-tab') === tabId);
+    });
+
+    const titleEl = document.getElementById('workspaceTitle');
+    const subEl = document.getElementById('workspaceSubtitle');
+    if (titleEl) titleEl.textContent = TAB_COPY[tabId].title;
+    if (subEl) subEl.textContent = TAB_COPY[tabId].subtitle;
+}
+
+function updateSummaryCounters() {
+    const pendingCount = adminState.pendingItems.length;
+    const openClaimsCount = adminState.claims.filter((c) => c.status === 'pending').length;
+    const totalClaimsCount = adminState.claims.length;
+    const visibleCount = adminState.allItems.filter(
+        (i) => i.verificationStatus === 'approved' && i.isVisible !== false
+    ).length;
+    const totalCount = adminState.allItems.length;
+
+    const setText = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = String(val);
+    };
+
+    setText('kpiPending', pendingCount);
+    setText('kpiOpenClaims', openClaimsCount);
+    setText('kpiVisible', visibleCount);
+    setText('kpiTotal', totalCount);
+
+    setText('sidePendingCount', pendingCount);
+    setText('sideClaimsCount', totalClaimsCount);
+    setText('sideAllCount', totalCount);
+
+    setText('mobPendingCount', pendingCount);
+    setText('mobClaimsCount', totalClaimsCount);
+    setText('mobAllCount', totalCount);
+}
+
+/* =========================================================
+   LOADING SKELETONS & DATA FETCHING
+   ========================================================= */
+function renderSkeleton(containerId) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    el.innerHTML = `
+        <div class="skeleton-list" aria-busy="true" aria-label="Loading records">
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+            <div class="skeleton-row"></div>
+        </div>
     `;
+}
+
+async function loadAllAdminData(showSpinner = false) {
+    const refreshBtn = document.getElementById('refreshAllBtn');
+    if (showSpinner && refreshBtn) refreshBtn.classList.add('spinning');
+
+    if (adminState.pendingItems.length === 0) renderSkeleton('pendingContainer');
+    if (adminState.claims.length === 0) renderSkeleton('claimsContainer');
+    if (adminState.allItems.length === 0) renderSkeleton('allItemsContainer');
 
     try {
-        const token = getAuthToken();
+        const [pendingRes, claimsRes, allRes] = await Promise.all([
+            adminFetch('/items/pending'),
+            adminFetch('/claims'),
+            adminFetch('/items')
+        ]);
 
-        const res = await fetch(`${API_BASE}/items/pending`, {
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-            }
+        if (!pendingRes.ok || !claimsRes.ok || !allRes.ok) {
+            throw new Error('Failed to load one or more admin lists.');
+        }
+
+        const [pendingData, claimsData, allData] = await Promise.all([
+            pendingRes.json(),
+            claimsRes.json(),
+            allRes.json()
+        ]);
+
+        adminState.pendingItems = Array.isArray(pendingData) ? pendingData : [];
+        adminState.claims = Array.isArray(claimsData) ? claimsData : [];
+        adminState.allItems = Array.isArray(allData) ? allData : [];
+
+        updateSummaryCounters();
+        renderPendingItems();
+        renderClaims();
+        renderAllItems();
+    } catch (err) {
+        if (err && err.message === 'AUTH_EXPIRED') return;
+        console.error('Admin load error:', err);
+        const errMarkup = `
+            <div class="admin-empty">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+                <h3>Could not load records</h3>
+                <p>Check your connection and click Refresh to try again.</p>
+            </div>
+        `;
+        ['pendingContainer', 'claimsContainer', 'allItemsContainer'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.innerHTML = errMarkup;
         });
+    } finally {
+        if (refreshBtn) refreshBtn.classList.remove('spinning');
+    }
+}
 
-        if (res.status === 401 || res.status === 403) {
-            tableBody.innerHTML = `
-        <tr>
-            <td colspan="6" class="text-center text-danger py-4">
-                <strong>Access Denied:</strong> Your session has expired. Redirecting to login...
-            </td>
-        </tr>
-    `;
-            setTimeout(function () {
-                localStorage.clear();
-                window.location.replace('../../login/login.html');
-            }, 2000);
-            return;
-        }
+/* =========================================================
+   RENDER: 1. PENDING VERIFICATION QUEUE
+   ========================================================= */
+function renderPendingItems() {
+    const container = document.getElementById('pendingContainer');
+    if (!container) return;
 
-        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
+    const filter = adminState.filters.pending;
+    const q = adminState.filters.pendingQuery.trim().toLowerCase();
 
-        const items = await res.json();
-        counter.innerText = `${items.length} Pending`;
+    const filtered = adminState.pendingItems.filter((item) => {
+        const statusType = String(item.status || 'found').toLowerCase();
+        if (filter !== 'all' && statusType !== filter) return false;
+        if (!q) return true;
+        const haystack = [
+            item.itemName,
+            item.category,
+            item.description,
+            item.location,
+            item.reportedBy && item.reportedBy.name,
+            item.reportedBy && item.reportedBy.email
+        ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+        return haystack.includes(q);
+    });
 
-        if (items.length === 0) {
-            tableBody.innerHTML = `
-        <tr>
-            <td colspan="6" class="py-4">
-                <div class="empty-state">
-                    <i class="fa-solid fa-clipboard-check"></i>
-                    <h4>All caught up!</h4>
-                    <p>No items are pending approval right now.</p>
-                </div>
-            </td>
-        </tr>
-    `;
-            return;
-        }
+    if (filtered.length === 0) {
+        container.innerHTML = `
+            <div class="admin-empty">
+                <i class="fa-solid fa-circle-check"></i>
+                <h3>${adminState.pendingItems.length === 0 ? 'All caught up' : 'No matching submissions'}</h3>
+                <p>${
+                    adminState.pendingItems.length === 0
+                        ? 'No items are waiting for approval right now.'
+                        : 'Try clearing your search or switching the filter.'
+                }</p>
+            </div>
+        `;
+        return;
+    }
 
-        tableBody.innerHTML = items.map(item => {
-            const img = /^https?:\/\//.test(item.imagePath || '')
-                ? item.imagePath
-                : 'https://placehold.co/100x100?text=No+Photo';
-            const reporterName = item.reportedBy ? escapeHtml(item.reportedBy.name || "unknown") : 'Guest / Not recorded';
-            const typeClass = item.status === 'lost' ? 'bg-danger' : 'bg-success';
-            const title = escapeHtml(item.itemName || item.category || 'Reported Item');
-            const dateReported = item.createdAt ? new Date(item.createdAt).toLocaleDateString() : 'N/A';
+    const rows = filtered
+        .map((item) => {
+            const img = safeImageSrc(item.imagePath);
+            const title = escapeHtml(item.itemName || formatCategory(item.category) || 'Reported Item');
+            const statusType = String(item.status || 'found').toLowerCase();
+            const typeIcon = statusType === 'lost' ? 'fa-circle-exclamation' : 'fa-hand-holding-heart';
+            const typeLabel = statusType === 'lost' ? 'Lost Report' : 'Found Item';
+            const reporterName = item.reportedBy
+                ? escapeHtml(item.reportedBy.name || 'Unknown')
+                : 'Not recorded';
+            const reporterSub = item.reportedBy
+                ? escapeHtml(item.reportedBy.rollNo || item.reportedBy.email || '')
+                : '';
 
             return `
                 <tr>
-                    <td>
-                        <a href="${img}" target="_blank">
-                            <img src="${img}" alt="${title}" class="item-thumb" onerror="this.src='https://placehold.co/100x100?text=No+Photo'">
-                        </a>
-                    </td>
-                    <td><span class="badge ${typeClass}">${item.status.toUpperCase()}</span></td>
-                    <td>
-                        <strong>${title}</strong><br>
-                        <small class="text-muted">Category: ${escapeHtml(item.category || 'N/A')}</small><br>
-                        <small>${escapeHtml(item.description || 'No description provided')}</small>
-                        ${item.secretIdentifier ? `<br><small class="text-primary"><strong>Secret:</strong> ${escapeHtml(item.secretIdentifier)}</small>` : ''}
-                    </td>
-                    <td>
-                        <i class="fa-solid fa-location-dot text-danger"></i> ${escapeHtml(item.location || 'Unknown')}<br>
-                        <small class="text-muted"><i class="fa-solid fa-calendar"></i> ${dateReported}</small>
-                    </td>
-                    <td><small><strong>${reporterName}</strong></small></td>
-                    <td>
-                        <div class="d-flex flex-column gap-1" style="min-width: 175px;">
-                            <!-- Option 1: Show original uploaded photo -->
-                            <button class="btn btn-sm btn-success text-start" onclick="reviewItem('${item._id}', 'approved', true)">
-                                <i class="fa-solid fa-image me-1"></i> Approve (Show Photo)
+                    <td data-label="Item">
+                        <div class="item-cell-primary">
+                            <button type="button" class="item-thumb-btn" data-lightbox-src="${escapeHtml(img)}" data-lightbox-title="${title}" aria-label="Preview photo of ${title}">
+                                <img src="${escapeHtml(img)}" alt="${title}" loading="lazy" decoding="async" onerror="this.src='${NO_PHOTO_SVG}'">
                             </button>
-
-                            <!-- Option 2: Hide original photo (uses placeholder) -->
-                            <button class="btn btn-sm btn-warning text-dark text-start" onclick="reviewItem('${item._id}', 'approved', false)">
-                                <i class="fa-solid fa-eye-slash me-1"></i> Approve (Hide Photo)
+                            <div>
+                                <h3 class="item-title">${title}</h3>
+                                <div class="item-meta-line">
+                                    <span class="status-text status-${statusType}"><i class="fa-solid ${typeIcon}"></i> ${typeLabel}</span>
+                                    <span aria-hidden="true">&middot;</span>
+                                    <span>${escapeHtml(formatCategory(item.category))}</span>
+                                </div>
+                                <p class="item-desc">${escapeHtml(item.description || 'No description provided.')}</p>
+                                ${
+                                    item.secretIdentifier
+                                        ? `<div class="secret-note"><i class="fa-solid fa-key"></i> Secret detail: ${escapeHtml(item.secretIdentifier)}</div>`
+                                        : ''
+                                }
+                            </div>
+                        </div>
+                    </td>
+                    <td data-label="Location &amp; Date">
+                        <div><strong>${escapeHtml(item.location || 'Unknown')}</strong></div>
+                        <div class="reporter-sub tabular-num">${escapeHtml(formatDate(item.createdAt))}</div>
+                    </td>
+                    <td data-label="Reported By">
+                        <span class="reporter-name">${reporterName}</span>
+                        ${reporterSub ? `<span class="reporter-sub">${reporterSub}</span>` : ''}
+                    </td>
+                    <td data-label="Actions">
+                        <div class="action-stack">
+                            <button type="button" class="action-btn action-btn-approve" data-moderate-id="${escapeHtml(item._id)}" data-moderate-status="approved" data-show-image="true" data-item-title="${title}">
+                                <i class="fa-solid fa-image"></i> Approve (Show Photo)
                             </button>
-
-                            <!-- Option 3: Reject -->
-                            <button class="btn btn-sm btn-outline-danger text-start" onclick="reviewItem('${item._id}', 'rejected')">
-                                <i class="fa-solid fa-xmark me-1"></i> Reject
+                            <button type="button" class="action-btn action-btn-hide" data-moderate-id="${escapeHtml(item._id)}" data-moderate-status="approved" data-show-image="false" data-item-title="${title}">
+                                <i class="fa-solid fa-eye-slash"></i> Approve (Hide Photo)
+                            </button>
+                            <button type="button" class="action-btn action-btn-danger" data-moderate-id="${escapeHtml(item._id)}" data-moderate-status="rejected" data-item-title="${title}">
+                                <i class="fa-solid fa-xmark"></i> Reject
                             </button>
                         </div>
                     </td>
                 </tr>
             `;
-        }).join('');
+        })
+        .join('');
 
-    } catch (error) {
-        console.error('Failed to load pending items:', error);
-        tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-danger py-4">Failed to load items. Make sure your server is running on port 5000.</td></tr>`;
-    }
-}
-
-// 2. Approve or Reject an item with showImage flag
-async function reviewItem(id, status, showImage = true) {
-    let rejectionReason = '';
-
-    if (status === 'rejected') {
-        rejectionReason = prompt("Reason for rejection (e.g. duplicate, spam, unclear details):");
-        if (!rejectionReason) return;
-    } else {
-        const modeText = showImage ? "with its uploaded photo visible" : "with the photo HIDDEN (default placeholder)";
-        if (!confirm(`Approve this item ${modeText}?`)) return;
-    }
-
-    try {
-        const token = getAuthToken();
-        const res = await fetch(`${API_BASE}/items/${id}/moderate`, {
-            method: 'PATCH',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-            },
-            body: JSON.stringify({
-                status,
-                showImage,
-                rejectionReason
-            })
-        });
-
-        const data = await res.json();
-        if (res.ok) {
-            showToast(status === 'approved'
-                ? `Item Approved! Photo visibility: ${showImage ? 'Original Photo' : 'Hidden Placeholder'}.`
-                : 'Item Rejected.', "success");
-            loadPendingItems();
-        } else {
-            showToast(data.message || 'Error updating item.', "error");
-        }
-    } catch (err) {
-        console.error("Action error:", err);
-        showToast("Failed to communicate with server.", "error");
-    }
-}
-
-
-// 4. Decide Claim
-async function handleClaimDecision(claimId, status) {
-    let adminNotes = '';
-    if (status === 'rejected') {
-        adminNotes = prompt("Enter reason for rejecting this claim:");
-        if (!adminNotes) return;
-    } else {
-        if (!confirm("Verify this claim? The item will be marked as claimed and removed from public inventory.")) return;
-    }
-
-    try {
-        const token = getAuthToken();
-        const res = await fetch(`${API_BASE}/claims/${claimId}/decide`, {
-            method: 'PATCH',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-            },
-            body: JSON.stringify({ status, adminNotes })
-        });
-
-        if (res.ok) {
-            showToast(`Claim ${status === 'verified' ? 'Verified! Item removed from public inventory.' : 'Rejected.'}`, "success");
-            loadClaims();
-        } else {
-            const err = await res.json();
-            showToast(err.message || 'Action failed.', "error");
-        }
-    } catch (err) {
-        console.error(err);
-    }
-}
-
-async function loadClaims() {
-    const container = document.getElementById('claimsContainer');
-    const counter = document.getElementById('claimsCounter');
-
-    try {
-        const token = getAuthToken();
-        const res = await fetch(`${API_BASE}/claims`, {
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${token}`
-            }
-        });
-
-        // ✅ Check 401/403 BEFORE the generic throw
-        if (res.status === 401 || res.status === 403) {
-            container.innerHTML = `<div class="p-4 text-center text-danger bg-white rounded shadow-sm">
-        Access Denied. Your session has expired. Redirecting to login...</div>`;
-            setTimeout(function () {
-                localStorage.clear();
-                window.location.replace('../../login/login.html');
-            }, 2000);
-            return;
-        }
-
-        if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
-
-        const claims = await res.json();
-        counter.innerText = `${claims.length} Claims`;
-
-        if (claims.length === 0) {
-            container.innerHTML = `
-        <div class="empty-state bg-white rounded shadow-sm">
-            <i class="fa-solid fa-clipboard-check"></i>
-            <h4>No claims to review</h4>
-            <p>When users claim found items, they'll appear here.</p>
+    container.innerHTML = `
+        <div class="admin-table-wrap">
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>Item Details</th>
+                        <th>Location &amp; Date</th>
+                        <th>Reported By</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+            </table>
         </div>
     `;
-            return;
-        }
+}
 
-        container.innerHTML = claims.map(claim => {
+/* =========================================================
+   RENDER: 2. OWNERSHIP CLAIMS
+   ========================================================= */
+function renderClaims() {
+    const container = document.getElementById('claimsContainer');
+    if (!container) return;
+
+    const filter = adminState.filters.claims;
+    const q = adminState.filters.claimsQuery.trim().toLowerCase();
+
+    const filtered = adminState.claims.filter((claim) => {
+        const st = String(claim.status || 'pending').toLowerCase();
+        if (filter !== 'all' && st !== filter) return false;
+        if (!q) return true;
+        const item = claim.itemId || {};
+        const claimant = claim.claimantId || {};
+        const haystack = [
+            item.itemName,
+            item.category,
+            item.location,
+            claimant.name,
+            claimant.rollNo,
+            claimant.email,
+            claim.brand,
+            claim.uniqueMarks,
+            claim.distinctiveFeature
+        ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+        return haystack.includes(q);
+    });
+
+    if (filtered.length === 0) {
+        container.innerHTML = `
+            <div class="admin-empty">
+                <i class="fa-solid fa-clipboard-check"></i>
+                <h3>${adminState.claims.length === 0 ? 'No claims to review' : 'No matching claims'}</h3>
+                <p>${
+                    adminState.claims.length === 0
+                        ? 'Submitted ownership claims will appear here for verification.'
+                        : 'Try adjusting your search or status filter.'
+                }</p>
+            </div>
+        `;
+        return;
+    }
+
+    const cards = filtered
+        .map((claim) => {
             const item = claim.itemId || {};
             const claimant = claim.claimantId || {};
-            const itemImg = item.imagePath || 'https://placehold.co/100x100?text=No+Photo';
+            const itemImg = safeImageSrc(item.imagePath);
+            const title = escapeHtml(item.itemName || formatCategory(item.category) || 'Found Item Claim');
+            const st = String(claim.status || 'pending').toLowerCase();
 
-            // Displays Cloudinary image stored in LO$TKART/claims_proof
-            const proofDisplay = claim.proofImageUrl ? `
-                <div class="mt-2 p-2 border rounded bg-light">
-                    <small class="text-muted d-block fw-bold mb-1"><i class="fa-solid fa-paperclip"></i> Attached Bill / Old Photo:</small>
-                    <a href="${claim.proofImageUrl}" target="_blank">
-                        <img src="${claim.proofImageUrl}" style="max-height: 100px; max-width: 150px; border-radius: 6px; border: 1px solid #ccc; object-fit: cover;">
-                    </a>
-                    <div style="font-size: 11px;" class="text-primary mt-1">Click image to view full-resolution</div>
-                </div>
-            ` : '<div class="mt-2 text-muted small"><em>No proof document attached.</em></div>';
+            let statusHtml = '<span class="status-text status-pending"><i class="fa-solid fa-clock"></i> Under Review</span>';
+            if (st === 'verified') {
+                statusHtml = '<span class="status-text status-verified"><i class="fa-solid fa-circle-check"></i> Verified &amp; Claimed</span>';
+            } else if (st === 'rejected') {
+                statusHtml = '<span class="status-text status-rejected"><i class="fa-solid fa-circle-xmark"></i> Rejected</span>';
+            }
 
-            let statusBadge = '<span class="badge bg-warning text-dark">Under Review</span>';
-            if (claim.status === 'verified') statusBadge = '<span class="badge bg-success">Verified & Claimed</span>';
-            if (claim.status === 'rejected') statusBadge = '<span class="badge bg-danger">Rejected</span>';
+            const proofSrc = claim.proofImageUrl ? safeImageSrc(claim.proofImageUrl) : '';
+            const proofBlock = proofSrc
+                ? `
+                    <div class="proof-attachment">
+                        <button type="button" class="proof-thumb-btn" data-lightbox-src="${escapeHtml(proofSrc)}" data-lightbox-title="Proof document for ${title}" aria-label="View attached proof image">
+                            <img src="${escapeHtml(proofSrc)}" alt="Proof attachment" loading="lazy" decoding="async" onerror="this.src='${NO_PHOTO_SVG}'">
+                        </button>
+                        <div>
+                            <div style="font-size: 0.82rem; font-weight: 700;">Attached Proof Photo</div>
+                            <div style="font-size: 0.76rem; color: var(--admin-text-muted);">Tap thumbnail to inspect full resolution</div>
+                        </div>
+                    </div>
+                `
+                : '';
 
             return `
-                <div class="claim-card p-3 mb-3 border rounded bg-white shadow-sm">
-                    <div class="d-flex justify-content-between align-items-center border-bottom pb-2 mb-3">
+                <article class="claim-item-card">
+                    <div class="claim-card-header">
                         <div>
-                            <h5 class="m-0">${escapeHtml(item.itemName || 'Found Item Claim')}</h5>
-                            <small class="text-muted">Submitted on: ${new Date(claim.createdAt).toLocaleString()}</small>
+                            <h3 class="claim-card-title">${title}</h3>
+                            <div class="claim-card-date tabular-num">Submitted ${escapeHtml(formatDateTime(claim.createdAt))}</div>
                         </div>
-                        <div>${statusBadge}</div>
+                        <div>${statusHtml}</div>
                     </div>
 
-                    <div class="row">
-                        <!-- Founder / Item Details -->
-                        <div class="col-md-5 border-end">
-                            <h6 class="text-primary"><i class="fa-solid fa-box"></i> Found Item Data</h6>
-                            <div class="d-flex gap-3 mt-2">
-                                <img src="${itemImg}" class="item-thumb" style="width: 80px; height: 80px; object-fit: cover; border-radius: 8px;">
+                    <div class="claim-card-grid">
+                        <div class="claim-col claim-col-left">
+                            <h4 class="claim-section-title"><i class="fa-solid fa-box"></i> Found Item Reference</h4>
+                            <div class="item-cell-primary">
+                                <button type="button" class="item-thumb-btn" data-lightbox-src="${escapeHtml(itemImg)}" data-lightbox-title="${title}" aria-label="Preview found item photo">
+                                    <img src="${escapeHtml(itemImg)}" alt="${title}" loading="lazy" decoding="async" onerror="this.src='${NO_PHOTO_SVG}'">
+                                </button>
                                 <div>
-                                    <p class="mb-1"><strong>Location:</strong> ${escapeHtml(item.location || 'N/A')}</p>
-                                    <p class="mb-1"><strong>Category:</strong> ${escapeHtml(item.category || 'N/A')}</p>
-                                    <small class="text-muted d-block">${escapeHtml(item.description || 'No description')}</small>
+                                    <div class="item-meta-line">
+                                        <span>${escapeHtml(formatCategory(item.category))}</span>
+                                        <span aria-hidden="true">&middot;</span>
+                                        <span>${escapeHtml(item.location || 'Unknown')}</span>
+                                    </div>
+                                    <p class="item-desc">${escapeHtml(item.description || 'No description provided.')}</p>
                                 </div>
                             </div>
-                            ${item.secretIdentifier ? `
-                                <div class="mt-2 p-2 rounded secret-box">
-                                    <strong><i class="fa-solid fa-key"></i> Founder Secret:</strong> ${escapeHtml(item.secretIdentifier)}
-                                </div>
-                            ` : ''}
+                            ${
+                                item.secretIdentifier
+                                    ? `<div class="secret-note"><i class="fa-solid fa-key"></i> Finder secret: ${escapeHtml(item.secretIdentifier)}</div>`
+                                    : ''
+                            }
                         </div>
 
-                        <!-- Claimant Details & Stored Verification Proof -->
-                        <div class="col-md-7">
-                            <h6 class="text-primary"><i class="fa-solid fa-user-check"></i> Claimant Identity & Proof</h6>
-                            <div class="bg-light p-2 rounded mb-2 small">
-                                <strong>Claimant:</strong> ${escapeHtml(claimant.name || 'N/A')} (Roll No: ${escapeHtml(claimant.rollNo || 'N/A')}) | 
-                                <strong>Phone:</strong> ${escapeHtml(claimant.phone || 'N/A')} | 
-                                <strong>Email:</strong> ${escapeHtml(claimant.email || 'N/A')}
+                        <div class="claim-col">
+                            <h4 class="claim-section-title"><i class="fa-solid fa-user-check"></i> Claimant Identity &amp; Verification</h4>
+                            <div class="claimant-strip">
+                                <span><strong>Name:</strong> ${escapeHtml(claimant.name || 'N/A')}</span>
+                                <span><strong>Roll No:</strong> ${escapeHtml(claimant.rollNo || 'N/A')}</span>
+                                <span><strong>Phone:</strong> ${escapeHtml(claimant.phone || 'N/A')}</span>
+                                <span><strong>Email:</strong> ${escapeHtml(claimant.email || 'N/A')}</span>
                             </div>
 
-                            <!-- The 5 Verification Fields (Permanently kept in MongoDB) -->
-                            <div class="bg-white p-3 border rounded small">
-                                <p class="mb-1"><strong>1. Brand:</strong> ${escapeHtml(claim.brand || '<span class="text-muted">Not specified</span>')}</p>
-                                <p class="mb-1"><strong>2. Unique Marks:</strong> <span class="bg-warning-subtle text-dark px-1 rounded">${escapeHtml(claim.uniqueMarks || 'N/A')}</span></p>
-                                <p class="mb-1"><strong>3. Distinctive Feature:</strong> <span class="bg-warning-subtle text-dark px-1 rounded">${escapeHtml(claim.distinctiveFeature || 'N/A')}</span></p>
-                                <p class="mb-1"><strong>4. Content Inside:</strong> ${escapeHtml(claim.contentInside || '<span class="text-muted">None specified</span>')}</p>
-                                <p class="mb-0"><strong>5. Additional Info:</strong> ${escapeHtml(claim.additionalInfo || '<span class="text-muted">None</span>')}</p>
+                            <div class="proof-answers">
+                                <div class="proof-row"><span class="proof-row-label">1. Brand:</span> <span>${escapeHtml(claim.brand || 'Not specified')}</span></div>
+                                <div class="proof-row"><span class="proof-row-label">2. Unique Marks:</span> <span class="proof-highlight">${escapeHtml(claim.uniqueMarks || 'N/A')}</span></div>
+                                <div class="proof-row"><span class="proof-row-label">3. Distinctive Feature:</span> <span class="proof-highlight">${escapeHtml(claim.distinctiveFeature || 'N/A')}</span></div>
+                                <div class="proof-row"><span class="proof-row-label">4. Contents Inside:</span> <span>${escapeHtml(claim.contentInside || 'None specified')}</span></div>
+                                <div class="proof-row"><span class="proof-row-label">5. Additional Info:</span> <span>${escapeHtml(claim.additionalInfo || 'None')}</span></div>
                             </div>
 
-                            ${proofDisplay}
+                            ${proofBlock}
 
-                            <div class="mt-3 text-end">
-                                ${claim.status === 'pending' ? `
-                                    <button class="btn btn-sm btn-success me-2" onclick="handleClaimDecision('${claim._id}', 'verified')">
-                                        <i class="fa-solid fa-check"></i> Verify & Hand Over
-                                    </button>
-                                    <button class="btn btn-sm btn-outline-danger" onclick="handleClaimDecision('${claim._id}', 'rejected')">
-                                        <i class="fa-solid fa-xmark"></i> Reject Claim
-                                    </button>
-                                ` : `
-                                    <small class="text-muted"><i class="fa-solid fa-lock"></i> Resolved. Verification audit log retained in database.</small>
-                                `}
+                            <div class="claim-card-actions">
+                                ${
+                                    st === 'pending'
+                                        ? `
+                                            <button type="button" class="action-btn action-btn-approve" data-claim-id="${escapeHtml(claim._id)}" data-claim-status="verified" data-item-title="${title}">
+                                                <i class="fa-solid fa-check"></i> Verify &amp; Hand Over
+                                            </button>
+                                            <button type="button" class="action-btn action-btn-danger" data-claim-id="${escapeHtml(claim._id)}" data-claim-status="rejected" data-item-title="${title}">
+                                                <i class="fa-solid fa-xmark"></i> Reject Claim
+                                            </button>
+                                        `
+                                        : `
+                                            <span class="claim-resolved-note">
+                                                <i class="fa-solid fa-lock"></i>
+                                                ${claim.adminNotes ? `Resolved — Note: ${escapeHtml(claim.adminNotes)}` : 'Resolved and retained in audit log.'}
+                                            </span>
+                                        `
+                                }
                             </div>
                         </div>
                     </div>
-                </div>
+                </article>
             `;
-        }).join('');
+        })
+        .join('');
 
-    } catch (error) {
-        console.error('Failed to load claims:', error);
-        container.innerHTML = `<div class="p-4 text-center text-danger bg-white rounded shadow-sm">Failed to load claims.</div>`;
+    container.innerHTML = `<div class="claims-list">${cards}</div>`;
+}
+
+/* =========================================================
+   RENDER: 3. ALL LISTINGS MANAGEMENT
+   ========================================================= */
+function renderAllItems() {
+    const container = document.getElementById('allItemsContainer');
+    if (!container) return;
+
+    const filter = adminState.filters.all;
+    const q = adminState.filters.allQuery.trim().toLowerCase();
+
+    const filtered = adminState.allItems.filter((item) => {
+        const vStatus = String(item.verificationStatus || 'pending').toLowerCase();
+        if (filter !== 'all' && vStatus !== filter) return false;
+        if (!q) return true;
+        const haystack = [
+            item.itemName,
+            item.category,
+            item.description,
+            item.location,
+            item.reportedBy && item.reportedBy.name
+        ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+        return haystack.includes(q);
+    });
+
+    if (filtered.length === 0) {
+        container.innerHTML = `
+            <div class="admin-empty">
+                <i class="fa-solid fa-layer-group"></i>
+                <h3>No listings found</h3>
+                <p>Adjust your search query or status filter to view other listings.</p>
+            </div>
+        `;
+        return;
+    }
+
+    const rows = filtered
+        .map((item) => {
+            const img = safeImageSrc(item.imagePath);
+            const title = escapeHtml(item.itemName || formatCategory(item.category) || 'Reported Item');
+            const vStatus = String(item.verificationStatus || 'pending').toLowerCase();
+            const isVisible = item.isVisible !== false && vStatus === 'approved';
+            const statusLabel = vStatus.charAt(0).toUpperCase() + vStatus.slice(1);
+
+            return `
+                <tr>
+                    <td data-label="Item">
+                        <div class="item-cell-primary">
+                            <button type="button" class="item-thumb-btn" data-lightbox-src="${escapeHtml(img)}" data-lightbox-title="${title}" aria-label="Preview photo of ${title}">
+                                <img src="${escapeHtml(img)}" alt="${title}" loading="lazy" decoding="async" onerror="this.src='${NO_PHOTO_SVG}'">
+                            </button>
+                            <div>
+                                <h3 class="item-title">${title}</h3>
+                                <div class="item-meta-line">
+                                    <span>${escapeHtml(formatCategory(item.category))}</span>
+                                    <span aria-hidden="true">&middot;</span>
+                                    <span>${escapeHtml(String(item.status || 'found').toUpperCase())}</span>
+                                    <span aria-hidden="true">&middot;</span>
+                                    <span>${escapeHtml(item.location || 'Unknown')}</span>
+                                </div>
+                                <p class="item-desc">${escapeHtml(item.description || 'No description provided.')}</p>
+                            </div>
+                        </div>
+                    </td>
+                    <td data-label="Status">
+                        <div class="status-text status-${vStatus}">
+                            <i class="fa-solid ${vStatus === 'approved' ? 'fa-circle-check' : vStatus === 'rejected' ? 'fa-circle-xmark' : 'fa-clock'}"></i>
+                            ${escapeHtml(statusLabel)}
+                        </div>
+                        <div class="reporter-sub">${isVisible ? 'Visible in inventory' : 'Hidden from inventory'}</div>
+                    </td>
+                    <td data-label="Date">
+                        <span class="tabular-num">${escapeHtml(formatDate(item.createdAt))}</span>
+                    </td>
+                    <td data-label="Actions">
+                        <div class="action-stack">
+                            ${
+                                vStatus === 'approved'
+                                    ? `
+                                        <button type="button" class="action-btn action-btn-secondary" data-toggle-vis-id="${escapeHtml(item._id)}" data-next-vis="${isVisible ? 'false' : 'true'}">
+                                            <i class="fa-solid ${isVisible ? 'fa-eye-slash' : 'fa-eye'}"></i>
+                                            ${isVisible ? 'Hide from Site' : 'Show on Site'}
+                                        </button>
+                                    `
+                                    : ''
+                            }
+                            <button type="button" class="action-btn action-btn-danger" data-delete-id="${escapeHtml(item._id)}" data-item-title="${title}">
+                                <i class="fa-solid fa-trash-can"></i> Delete Permanently
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        })
+        .join('');
+
+    container.innerHTML = `
+        <div class="admin-table-wrap">
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>Listing</th>
+                        <th>Status</th>
+                        <th>Date</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>
+    `;
+}
+
+/* =========================================================
+   ACCESSIBLE IN-APP MODAL & LIGHTBOX
+   ========================================================= */
+function openActionModal(config) {
+    modalState = config;
+    const backdrop = document.getElementById('adminActionModal');
+    const titleEl = document.getElementById('actionModalTitle');
+    const msgEl = document.getElementById('actionModalMessage');
+    const reasonWrap = document.getElementById('actionReasonWrap');
+    const reasonLabel = document.getElementById('actionReasonLabel');
+    const reasonInput = document.getElementById('actionReasonInput');
+    const presetsWrap = document.getElementById('actionReasonPresets');
+    const confirmBtn = document.getElementById('actionModalConfirm');
+
+    if (!backdrop) return;
+
+    titleEl.textContent = config.title || 'Confirm Action';
+    msgEl.textContent = config.message || '';
+    confirmBtn.textContent = config.confirmText || 'Confirm';
+    confirmBtn.className = `action-btn ${config.danger ? 'action-btn-danger' : 'action-btn-approve'}`;
+    confirmBtn.disabled = false;
+
+    if (config.requireReason) {
+        reasonWrap.classList.remove('section-hidden');
+        reasonLabel.textContent = config.reasonLabel || 'Reason (required)';
+        reasonInput.value = '';
+        reasonInput.placeholder = config.reasonPlaceholder || 'Enter a clear reason...';
+        presetsWrap.innerHTML = (config.presets || [])
+            .map((p) => `<button type="button" class="preset-btn" data-preset-text="${escapeHtml(p)}">${escapeHtml(p)}</button>`)
+            .join('');
+    } else {
+        reasonWrap.classList.add('section-hidden');
+        reasonInput.value = '';
+        presetsWrap.innerHTML = '';
+    }
+
+    backdrop.classList.add('open');
+    if (config.requireReason) {
+        setTimeout(() => reasonInput.focus(), 50);
+    } else {
+        setTimeout(() => confirmBtn.focus(), 50);
     }
 }
 
-document.addEventListener('DOMContentLoaded', loadPendingItems);
+function closeActionModal() {
+    const backdrop = document.getElementById('adminActionModal');
+    if (backdrop) backdrop.classList.remove('open');
+    modalState = null;
+}
+
+function openLightbox(src, title) {
+    const backdrop = document.getElementById('adminLightbox');
+    const imgEl = document.getElementById('lightboxImg');
+    const titleEl = document.getElementById('lightboxTitle');
+    if (!backdrop || !imgEl) return;
+
+    imgEl.src = src;
+    if (titleEl) titleEl.textContent = title || 'Item Photo';
+    backdrop.classList.add('open');
+}
+
+function closeLightbox() {
+    const backdrop = document.getElementById('adminLightbox');
+    if (backdrop) backdrop.classList.remove('open');
+}
+
+/* =========================================================
+   BACKEND MUTATION HANDLERS
+   ========================================================= */
+async function executeModerateItem(id, status, showImage, rejectionReason = '') {
+    try {
+        const res = await adminFetch(`/items/${id}/moderate`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status, showImage, rejectionReason })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+            notify(
+                status === 'approved'
+                    ? `Item approved (${showImage ? 'photo visible' : 'photo hidden'}).`
+                    : 'Item rejected.',
+                'success'
+            );
+            await loadAllAdminData();
+        } else {
+            notify(data.message || 'Could not update item.', 'error');
+        }
+    } catch (err) {
+        if (err && err.message === 'AUTH_EXPIRED') return;
+        console.error('Moderate error:', err);
+        notify('Failed to reach the server. Please try again.', 'error');
+    }
+}
+
+async function executeClaimDecision(claimId, status, adminNotes = '') {
+    try {
+        const res = await adminFetch(`/claims/${claimId}/decide`, {
+            method: 'PATCH',
+            body: JSON.stringify({ status, adminNotes })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+            notify(
+                status === 'verified'
+                    ? 'Claim verified and item removed from public inventory.'
+                    : 'Claim rejected.',
+                'success'
+            );
+            await loadAllAdminData();
+        } else {
+            notify(data.message || 'Could not update claim.', 'error');
+        }
+    } catch (err) {
+        if (err && err.message === 'AUTH_EXPIRED') return;
+        console.error('Claim decision error:', err);
+        notify('Failed to reach the server. Please try again.', 'error');
+    }
+}
+
+async function executeToggleVisibility(id, nextVisible) {
+    try {
+        const res = await adminFetch(`/items/${id}/visibility`, {
+            method: 'PATCH',
+            body: JSON.stringify({ isVisible: nextVisible })
+        });
+        if (res.ok) {
+            notify(nextVisible ? 'Item is now visible in public inventory.' : 'Item hidden from public inventory.', 'success');
+            await loadAllAdminData();
+        } else {
+            notify('Failed to update item visibility.', 'error');
+        }
+    } catch (err) {
+        if (err && err.message === 'AUTH_EXPIRED') return;
+        notify('Network error while updating visibility.', 'error');
+    }
+}
+
+async function executeDeleteItem(id) {
+    try {
+        const res = await adminFetch(`/items/${id}`, { method: 'DELETE' });
+        if (res.ok) {
+            notify('Listing deleted permanently.', 'success');
+            await loadAllAdminData();
+        } else {
+            notify('Could not delete listing.', 'error');
+        }
+    } catch (err) {
+        if (err && err.message === 'AUTH_EXPIRED') return;
+        notify('Network error while deleting listing.', 'error');
+    }
+}
+
+/* =========================================================
+   EVENT DELEGATION & INITIALIZATION
+   ========================================================= */
+document.addEventListener('DOMContentLoaded', () => {
+    hydrateAdminProfile();
+
+    // Tab navigation (Desktop Sidebar + Mobile Tab Bar + KPI jump tiles)
+    document.querySelectorAll('[data-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
+    });
+    document.querySelectorAll('[data-jump-tab]').forEach((tile) => {
+        tile.addEventListener('click', () => switchTab(tile.getAttribute('data-jump-tab')));
+    });
+
+    // Refresh button
+    const refreshBtn = document.getElementById('refreshAllBtn');
+    if (refreshBtn) {
+        refreshBtn.addEventListener('click', () => loadAllAdminData(true));
+    }
+
+    // Search inputs
+    const pendingSearch = document.getElementById('pendingSearch');
+    if (pendingSearch) {
+        pendingSearch.addEventListener('input', (e) => {
+            adminState.filters.pendingQuery = e.target.value;
+            renderPendingItems();
+        });
+    }
+    const claimsSearch = document.getElementById('claimsSearch');
+    if (claimsSearch) {
+        claimsSearch.addEventListener('input', (e) => {
+            adminState.filters.claimsQuery = e.target.value;
+            renderClaims();
+        });
+    }
+    const allSearch = document.getElementById('allSearch');
+    if (allSearch) {
+        allSearch.addEventListener('input', (e) => {
+            adminState.filters.allQuery = e.target.value;
+            renderAllItems();
+        });
+    }
+
+    // Filter buttons
+    document.querySelectorAll('[data-pending-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            adminState.filters.pending = btn.getAttribute('data-pending-filter');
+            document.querySelectorAll('[data-pending-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+            renderPendingItems();
+        });
+    });
+    document.querySelectorAll('[data-claims-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            adminState.filters.claims = btn.getAttribute('data-claims-filter');
+            document.querySelectorAll('[data-claims-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+            renderClaims();
+        });
+    });
+    document.querySelectorAll('[data-all-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            adminState.filters.all = btn.getAttribute('data-all-filter');
+            document.querySelectorAll('[data-all-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+            renderAllItems();
+        });
+    });
+
+    // Global click delegation for table/card actions & photo lightbox
+    document.addEventListener('click', (e) => {
+        const lbBtn = e.target.closest('[data-lightbox-src]');
+        if (lbBtn) {
+            openLightbox(lbBtn.getAttribute('data-lightbox-src'), lbBtn.getAttribute('data-lightbox-title'));
+            return;
+        }
+
+        const modBtn = e.target.closest('[data-moderate-id]');
+        if (modBtn) {
+            const id = modBtn.getAttribute('data-moderate-id');
+            const status = modBtn.getAttribute('data-moderate-status');
+            const showImage = modBtn.getAttribute('data-show-image') !== 'false';
+            const itemTitle = modBtn.getAttribute('data-item-title') || 'this item';
+
+            if (status === 'rejected') {
+                openActionModal({
+                    title: 'Reject Submission',
+                    message: `Provide a short reason for rejecting "${itemTitle}".`,
+                    confirmText: 'Reject Item',
+                    danger: true,
+                    requireReason: true,
+                    reasonLabel: 'Rejection Reason',
+                    reasonPlaceholder: 'e.g., Duplicate listing, unclear details, or spam...',
+                    presets: ['Duplicate listing', 'Unclear photo', 'Insufficient details', 'Spam submission'],
+                    onConfirm: (reason) => executeModerateItem(id, 'rejected', true, reason)
+                });
+            } else {
+                openActionModal({
+                    title: showImage ? 'Approve & Show Photo' : 'Approve & Hide Photo',
+                    message: showImage
+                        ? `Publish "${itemTitle}" to public inventory with its uploaded photo visible?`
+                        : `Publish "${itemTitle}" to public inventory while keeping its uploaded photo hidden?`,
+                    confirmText: 'Approve & Publish',
+                    danger: false,
+                    requireReason: false,
+                    onConfirm: () => executeModerateItem(id, 'approved', showImage)
+                });
+            }
+            return;
+        }
+
+        const claimBtn = e.target.closest('[data-claim-id]');
+        if (claimBtn) {
+            const claimId = claimBtn.getAttribute('data-claim-id');
+            const status = claimBtn.getAttribute('data-claim-status');
+            const itemTitle = claimBtn.getAttribute('data-item-title') || 'this item';
+
+            if (status === 'rejected') {
+                openActionModal({
+                    title: 'Reject Ownership Claim',
+                    message: `Enter the reason for rejecting this claim on "${itemTitle}".`,
+                    confirmText: 'Reject Claim',
+                    danger: true,
+                    requireReason: true,
+                    reasonLabel: 'Admin Notes',
+                    reasonPlaceholder: 'e.g., Verification details did not match...',
+                    presets: ['Details did not match', 'Missing proof', 'Item already returned'],
+                    onConfirm: (notes) => executeClaimDecision(claimId, 'rejected', notes)
+                });
+            } else {
+                openActionModal({
+                    title: 'Verify & Hand Over',
+                    message: `Confirm ownership for "${itemTitle}"? The item will be marked as claimed and removed from public inventory.`,
+                    confirmText: 'Verify Claim',
+                    danger: false,
+                    requireReason: false,
+                    onConfirm: () => executeClaimDecision(claimId, 'verified')
+                });
+            }
+            return;
+        }
+
+        const visBtn = e.target.closest('[data-toggle-vis-id]');
+        if (visBtn) {
+            const id = visBtn.getAttribute('data-toggle-vis-id');
+            const nextVis = visBtn.getAttribute('data-next-vis') === 'true';
+            executeToggleVisibility(id, nextVis);
+            return;
+        }
+
+        const delBtn = e.target.closest('[data-delete-id]');
+        if (delBtn) {
+            const id = delBtn.getAttribute('data-delete-id');
+            const itemTitle = delBtn.getAttribute('data-item-title') || 'this listing';
+            openActionModal({
+                title: 'Delete Listing Permanently',
+                message: `Permanently delete "${itemTitle}" from the database? This cannot be undone.`,
+                confirmText: 'Delete Permanently',
+                danger: true,
+                requireReason: false,
+                onConfirm: () => executeDeleteItem(id)
+            });
+            return;
+        }
+
+        const presetBtn = e.target.closest('[data-preset-text]');
+        if (presetBtn) {
+            const input = document.getElementById('actionReasonInput');
+            if (input) {
+                input.value = presetBtn.getAttribute('data-preset-text') || '';
+                input.focus();
+            }
+        }
+    });
+
+    // Modal controls
+    const actionModalBackdrop = document.getElementById('adminActionModal');
+    const actionModalConfirm = document.getElementById('actionModalConfirm');
+    const actionModalCancel = document.getElementById('actionModalCancel');
+    const actionModalClose = document.getElementById('actionModalClose');
+    const lightboxBackdrop = document.getElementById('adminLightbox');
+    const lightboxClose = document.getElementById('lightboxClose');
+
+    if (actionModalCancel) actionModalCancel.addEventListener('click', closeActionModal);
+    if (actionModalClose) actionModalClose.addEventListener('click', closeActionModal);
+    if (actionModalBackdrop) {
+        actionModalBackdrop.addEventListener('click', (e) => {
+            if (e.target === actionModalBackdrop) closeActionModal();
+        });
+    }
+
+    if (actionModalConfirm) {
+        actionModalConfirm.addEventListener('click', async () => {
+            if (!modalState || typeof modalState.onConfirm !== 'function') return;
+            const reasonInput = document.getElementById('actionReasonInput');
+            const reason = reasonInput ? reasonInput.value.trim() : '';
+
+            if (modalState.requireReason && !reason) {
+                notify('Please enter a short reason before continuing.', 'warning');
+                if (reasonInput) reasonInput.focus();
+                return;
+            }
+
+            const fn = modalState.onConfirm;
+            actionModalConfirm.disabled = true;
+            actionModalConfirm.textContent = 'Processing...';
+            try {
+                await fn(reason);
+                closeActionModal();
+            } finally {
+                actionModalConfirm.disabled = false;
+            }
+        });
+    }
+
+    if (lightboxClose) lightboxClose.addEventListener('click', closeLightbox);
+    if (lightboxBackdrop) {
+        lightboxBackdrop.addEventListener('click', (e) => {
+            if (e.target === lightboxBackdrop) closeLightbox();
+        });
+    }
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            closeActionModal();
+            closeLightbox();
+        }
+    });
+
+    // Initial load
+    loadAllAdminData();
+});

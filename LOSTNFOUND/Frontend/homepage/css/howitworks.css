@@ -2,18 +2,10 @@
    HOW IT WORKS PAGE
    ================================= */
 
-
-/* Import Font */
-
-@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap');
-
-
 /* Reset */
 
 * {
     box-sizing: border-box;
-
-    font-family: 'Poppins', sans-serif;
 }
 
 
@@ -21,11 +13,7 @@
 
 body {
     margin: 0;
-
-    padding: 0;
-
     background-color: #f0f4f8;
-
     color: #444;
 }
 
