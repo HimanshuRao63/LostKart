@@ -1,6 +1,6 @@
 let allItems = [];
 let sortDescending = true;
-
+const API_BASE_URL = 'https://lostkart.onrender.com';
 // 1. Fetch approved items from backend (with weak-network retries & cache fallback)
 async function fetchItems() {
     const container = document.getElementById('itemsContainer');
@@ -35,7 +35,7 @@ async function fetchItems() {
 
     try {
         const fetcher = net
-            ? net.resilientFetch('/api/items', { method: 'GET' }, { retries: 2, timeoutMs: 9000 })
+            ? net.resilientFetch(`${API_BASE_URL}/api/items`, { method: 'GET' }, { retries: 2, timeoutMs: 9000 })
             : fetch('/api/items');
         const response = await fetcher;
         if (!response.ok) {
