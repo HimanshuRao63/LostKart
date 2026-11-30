@@ -14,28 +14,25 @@
 
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="dashboard.css?v=4">
-    <link rel="stylesheet" href="../css/theme-utils.css?v=4">
+    <link rel="stylesheet" href="dashboard.css?v=5">
+    <link rel="stylesheet" href="../css/theme-utils.css?v=5">
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
 </head>
 
 <body class="has-fixed-navbar">
 
-       <!-- Navbar (Matched to Homepage Theme) -->
+    <!-- Navbar (Matched to Homepage Theme) -->
     <nav class="navbar top-navbar">
         <div class="container-fluid top-navbar-container">
-            <!-- Logo -->
             <a class="navbar-brand" href="../index.html">
                 <img src="../../Images/logo.jpg" alt="LO$TKART Logo" width="30" height="24" decoding="async" class="me-2" onerror="this.style.display='none'">
                 LO$TKART
             </a>
 
-            <!-- Links -->
             <div class="top-nav-links">
                 <a href="../index.html" class="top-nav-btn">
                     <i class="fa-solid fa-house"></i> Home
                 </a>
-                <!-- Dark Mode Toggle -->
                 <button type="button" class="theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">
                     <i class="fa-solid fa-moon"></i>
                 </button>
@@ -43,84 +40,302 @@
         </div>
     </nav>
 
-    <div class="container">
+    <main class="container">
 
         <!-- Heading -->
-        <div class="page-heading">
-            <h1><i class="fa-solid fa-gauge-high"></i> My Dashboard</h1>
-            <p>Manage and track all your lost and found item reports.</p>
-        </div>
+        <header class="page-heading">
+            <div class="page-heading-row">
+                <div>
+                    <h1><i class="fa-solid fa-gauge-high"></i> My Dashboard</h1>
+                    <p>Track your lost and found reports and coordinate verified item handovers.</p>
+                </div>
 
-        <!-- Summary Cards (Initialized to 0) -->
-        <div class="summary-cards">
-
-            <div class="summary-card">
-                <h3><i class="fa-solid fa-file-lines"></i> Total Reports</h3>
-                <h2 id="totalCount">0</h2>
+                <!-- Segmented View Switcher -->
+                <div class="dashboard-tabs" role="tablist" aria-label="Dashboard sections">
+                    <button type="button" class="dash-tab active" id="tabReportsBtn" role="tab" aria-selected="true" aria-controls="reportsPanel" data-dash-tab="reports">
+                        <i class="fa-solid fa-clipboard-list" aria-hidden="true"></i>
+                        <span>My Reports</span>
+                    </button>
+                    <button type="button" class="dash-tab" id="tabHandoversBtn" role="tab" aria-selected="false" aria-controls="handoversPanel" data-dash-tab="handovers">
+                        <i class="fa-solid fa-handshake" aria-hidden="true"></i>
+                        <span>Verified Handovers</span>
+                        <span class="tab-badge tabular-num" id="handoverTabBadge" hidden>0</span>
+                    </button>
+                </div>
             </div>
+        </header>
 
-            <div class="summary-card">
-                <h3><i class="fa-solid fa-clock"></i> Pending</h3>
-                <h2 id="pendingCount">0</h2>
+        <!-- Verified Handover Alert Banner (Visible when user has active handovers) -->
+        <section class="handover-alert-banner" id="handoverAlertBanner" aria-live="polite" hidden>
+            <div class="handover-alert-content">
+                <div class="handover-alert-icon" aria-hidden="true">
+                    <i class="fa-solid fa-bell"></i>
+                </div>
+                <div>
+                    <h2 class="handover-alert-title" id="handoverAlertTitle">Verified Claim Ready for Pickup</h2>
+                    <p class="handover-alert-desc" id="handoverAlertDesc">Coordinate campus handover in your private chat and verify pickup with the 6-digit PIN.</p>
+                </div>
             </div>
+            <button type="button" class="handover-alert-cta" id="openHandoversBannerBtn">
+                <i class="fa-solid fa-comments" aria-hidden="true"></i>
+                Open Handover Chat
+            </button>
+        </section>
 
-            <div class="summary-card">
-                <h3><i class="fa-solid fa-circle-check"></i> Approved</h3>
-                <h2 id="approvedCount">0</h2>
-            </div>
+        <!-- PANEL 1: MY REPORTS -->
+        <section id="reportsPanel" role="tabpanel" aria-labelledby="tabReportsBtn">
+            <div class="summary-cards">
+                <div class="summary-card">
+                    <h3><i class="fa-solid fa-file-lines"></i> Total Reports</h3>
+                    <h2 class="tabular-num" id="totalCount">0</h2>
+                </div>
 
-            <div class="summary-card">
-                <h3><i class="fa-solid fa-box-open"></i> Resolved / Claimed</h3>
-                <h2 id="resolvedCount">0</h2>
-            </div>
+                <div class="summary-card">
+                    <h3><i class="fa-solid fa-clock"></i> Pending</h3>
+                    <h2 class="tabular-num" id="pendingCount">0</h2>
+                </div>
 
-        </div>
+                <div class="summary-card">
+                    <h3><i class="fa-solid fa-circle-check"></i> Approved</h3>
+                    <h2 class="tabular-num" id="approvedCount">0</h2>
+                </div>
 
-        <!-- Item Report -->
-        <div class="report-section">
-
-            <div class="report-header">
-                <h2><i class="fa-solid fa-clipboard-list"></i> Item Report</h2>
-
-                <div class="filters">
-                    <input type="text" id="searchInput" placeholder="Search item...">
-
-                    <select id="statusFilter">
-                        <option value="all">All Status</option>
-                        <option value="pending">Pending</option>
-                        <option value="approved">Approved</option>
-                        <option value="rejected">Rejected</option>
-                        <option value="resolved">Resolved / Claimed</option>
-                    </select>
+                <div class="summary-card">
+                    <h3><i class="fa-solid fa-box-open"></i> Claimed / Returned</h3>
+                    <h2 class="tabular-num" id="resolvedCount">0</h2>
                 </div>
             </div>
 
-            <div class="table-wrapper">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>Item Name</th>
-                            <th>Category</th>
-                            <th>Report Type</th>
-                            <th>Date</th>
-                            <th>Status</th>
-                        </tr>
-                    </thead>
+            <div class="report-section">
+                <div class="report-header">
+                    <h2><i class="fa-solid fa-clipboard-list"></i> Item Report</h2>
 
-                    <!-- Empty tbody: populated dynamically by dashboard.js -->
-                    <tbody id="reportTable"></tbody>
-                </table>
+                    <div class="filters">
+                        <input type="text" id="searchInput" aria-label="Search reported items" placeholder="Search item...">
 
-                <div class="no-results" id="noResults" style="display: block;">
-                    Loading your reports...
+                        <select id="statusFilter" aria-label="Filter reports by status">
+                            <option value="all">All Status</option>
+                            <option value="pending">Pending</option>
+                            <option value="approved">Approved</option>
+                            <option value="rejected">Rejected</option>
+                            <option value="resolved">Claimed</option>
+                            <option value="returned">Returned</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Item Name</th>
+                                <th>Category</th>
+                                <th>Report Type</th>
+                                <th>Date</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="reportTable"></tbody>
+                    </table>
+
+                    <div class="no-results" id="noResults" style="display: block;">
+                        Loading your reports...
+                    </div>
                 </div>
             </div>
+        </section>
 
-        </div>
+        <!-- PANEL 2: VERIFIED HANDOVERS (PRIVATE CHAT + CONTACT UNLOCK + 6-DIGIT PIN) -->
+        <section id="handoversPanel" class="handovers-panel" role="tabpanel" aria-labelledby="tabHandoversBtn" hidden>
+            <div class="handover-shell" id="handoverShell">
 
-    </div>
+                <!-- Left Rail: Verified Handover Threads -->
+                <aside class="handover-rail" aria-label="Verified handover threads">
+                    <div class="handover-rail-header">
+                        <div>
+                            <h2 class="rail-title">Handovers</h2>
+                            <p class="rail-subtitle" id="handoverRailMeta">Verified claims ready for meetup</p>
+                        </div>
+                        <button type="button" class="rail-refresh-btn" id="refreshHandoversBtn" aria-label="Refresh handovers" title="Refresh handovers">
+                            <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+                        </button>
+                    </div>
 
-    <script src="dashboard.js"></script>
+                    <div class="rail-filter-bar" role="group" aria-label="Filter handovers">
+                        <button type="button" class="rail-filter-btn active" data-handover-filter="all">All</button>
+                        <button type="button" class="rail-filter-btn" data-handover-filter="active">Active</button>
+                        <button type="button" class="rail-filter-btn" data-handover-filter="completed">Returned</button>
+                    </div>
+
+                    <div class="handover-thread-list" id="handoverThreadList" data-testid="handover-thread-list">
+                        <div class="handover-skeleton-wrap" aria-busy="true">
+                            <div class="handover-skeleton-row"></div>
+                            <div class="handover-skeleton-row"></div>
+                        </div>
+                    </div>
+                </aside>
+
+                <!-- Right Workspace: Active Chat, Optional Contact Unlock, 6-Digit Pickup PIN -->
+                <div class="handover-workspace" id="handoverWorkspace">
+
+                    <!-- Empty / Unselected State -->
+                    <div class="handover-placeholder" id="handoverPlaceholder">
+                        <i class="fa-solid fa-handshake-angle" aria-hidden="true"></i>
+                        <h3>Select a verified handover</h3>
+                        <p>Once an admin verifies a claim, both the item reporter and verified owner can message privately, optionally unlock contact details, and confirm pickup with a 6-digit PIN.</p>
+                    </div>
+
+                    <!-- Active Thread Content -->
+                    <div class="handover-active" id="handoverActive" hidden>
+                        <!-- Thread Header -->
+                        <div class="handover-header">
+                            <div class="handover-header-left">
+                                <button type="button" class="mobile-back-btn" id="handoverMobileBackBtn" aria-label="Back to handovers list">
+                                    <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
+                                    <span>Back</span>
+                                </button>
+                                <img class="handover-item-thumb" id="activeItemThumb" src="" alt="" width="48" height="48">
+                                <div class="handover-header-info">
+                                    <h3 class="handover-item-title" id="activeItemTitle">Verified Item</h3>
+                                    <div class="handover-meta-line" id="activeItemMeta">Category &middot; Location &middot; Counterparty</div>
+                                </div>
+                            </div>
+                            <div class="handover-header-right">
+                                <span class="handover-ws-notice" id="handoverReconnectNotice" hidden>
+                                    <i class="fa-solid fa-wifi" aria-hidden="true"></i> Reconnecting...
+                                </span>
+                                <span class="handover-state-text" id="activeHandoverState">Awaiting Pickup</span>
+                            </div>
+                        </div>
+
+                        <!-- Action Controls Strip: Optional Contact Unlock + 6-Digit Pickup PIN -->
+                        <div class="handover-controls-grid">
+
+                            <!-- 1. Optional Contact Unlock Card -->
+                            <div class="handover-control-card" id="contactUnlockCard">
+                                <div class="control-card-head">
+                                    <span class="control-card-label">
+                                        <i class="fa-solid fa-address-card" aria-hidden="true"></i>
+                                        Optional Contact Unlock
+                                    </span>
+                                </div>
+
+                                <label class="contact-toggle-row" for="shareContactToggle" id="contactToggleLabel">
+                                    <span class="contact-toggle-copy">
+                                        <strong id="contactToggleHeading">Share my phone &amp; email</strong>
+                                        <small id="contactToggleSub">Hidden by default until you opt in.</small>
+                                    </span>
+                                    <input type="checkbox" id="shareContactToggle" class="contact-toggle-input">
+                                    <span class="contact-toggle-switch" aria-hidden="true"></span>
+                                </label>
+
+                                <div class="counterparty-contact-box" id="counterpartyContactBox" data-testid="counterparty-contact-box">
+                                    <p class="contact-private-note">Counterparty contact details remain private unless they choose to share them.</p>
+                                </div>
+                            </div>
+
+                            <!-- 2. 6-Digit Handover PIN Card -->
+                            <div class="handover-control-card" id="pinControlCard" data-testid="pin-control-card">
+                                <div class="control-card-head">
+                                    <span class="control-card-label">
+                                        <i class="fa-solid fa-key" aria-hidden="true"></i>
+                                        6-Digit Handover PIN
+                                    </span>
+                                    <span class="control-card-sub tabular-num" id="pinMetaLabel"></span>
+                                </div>
+
+                                <!-- Claimant View: Displays 6-digit PIN + Copy & Regenerate -->
+                                <div id="claimantPinView" hidden>
+                                    <div class="pin-display-row">
+                                        <div class="pin-code-box tabular-num" id="claimantPinCode" data-testid="claimant-pin-code">------</div>
+                                        <div class="pin-btn-group">
+                                            <button type="button" class="handover-btn-secondary" id="copyPinBtn">
+                                                <i class="fa-regular fa-copy" aria-hidden="true"></i> Copy
+                                            </button>
+                                            <button type="button" class="handover-btn-secondary" id="regeneratePinBtn">
+                                                <i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> Regenerate
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <p class="pin-helper-text" id="claimantPinHint">Share this 6-digit code with the reporter only after you receive your item in person.</p>
+                                </div>
+
+                                <!-- Reporter View: Enters Claimant's 6-digit PIN to Confirm Handover -->
+                                <form id="verifyPinForm" class="pin-verify-form" hidden novalidate>
+                                    <label class="pin-input-label" for="handoverPinInput">Enter the claimant's 6-digit PIN at pickup:</label>
+                                    <div class="pin-input-row">
+                                        <input
+                                            type="text"
+                                            id="handoverPinInput"
+                                            class="pin-input tabular-num"
+                                            inputmode="numeric"
+                                            pattern="[0-9]{6}"
+                                            maxlength="6"
+                                            autocomplete="one-time-code"
+                                            placeholder="6-digit PIN"
+                                            aria-describedby="pinFeedbackMsg"
+                                        >
+                                        <button type="submit" class="handover-btn-primary" id="verifyPinSubmitBtn">
+                                            Confirm Handover
+                                        </button>
+                                    </div>
+                                    <p class="pin-feedback" id="pinFeedbackMsg" role="alert"></p>
+                                </form>
+
+                                <!-- Completed Handover State -->
+                                <div id="completedPinView" class="pin-completed-box" hidden>
+                                    <div class="pin-completed-title">
+                                        <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+                                        Physical Handover Confirmed
+                                    </div>
+                                    <p class="pin-completed-meta tabular-num" id="completedPinMeta">Item marked as Returned.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Private Chat Stream -->
+                        <div class="handover-chat-section">
+                            <div class="handover-messages" id="handoverMessages" role="log" aria-live="polite" aria-label="Private handover conversation" data-testid="handover-messages"></div>
+
+                            <!-- Campus Meetup Quick Replies (Active Only) -->
+                            <div class="quick-replies-bar" id="quickRepliesBar" aria-label="Quick campus meetup messages">
+                                <button type="button" class="quick-reply-btn" data-quick-msg="Hi! Can we meet near the Central Library entrance?">Central Library</button>
+                                <button type="button" class="quick-reply-btn" data-quick-msg="I can meet near the Main Gate today. What time works for you?">Main Gate</button>
+                                <button type="button" class="quick-reply-btn" data-quick-msg="Let's meet near the Cafeteria during the lunch break.">Cafeteria</button>
+                            </div>
+
+                            <!-- Message Composer -->
+                            <form class="handover-composer" id="handoverComposerForm">
+                                <label for="handoverMessageInput" class="visually-hidden">Write a message</label>
+                                <input
+                                    type="text"
+                                    id="handoverMessageInput"
+                                    class="handover-composer-input"
+                                    maxlength="1000"
+                                    placeholder="Message to coordinate pickup time & campus spot..."
+                                    autocomplete="off"
+                                >
+                                <button type="submit" class="handover-send-btn" id="handoverSendBtn">
+                                    <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+                                    <span>Send</span>
+                                </button>
+                            </form>
+
+                            <div class="handover-readonly-note" id="handoverReadonlyNote" hidden>
+                                <i class="fa-solid fa-lock" aria-hidden="true"></i>
+                                This handover is complete. Conversation is preserved as a read-only record.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script src="dashboard.js?v=5"></script>
+    <script src="handovers.js?v=1"></script>
 
 </body>
 </html>

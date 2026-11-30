@@ -1,4 +1,5 @@
 const express = require("express");
+const http = require("http");
 const path = require("path");
 const zlib = require("zlib");
 const dotenv = require("dotenv");
@@ -18,6 +19,8 @@ const User = require("./models/user");
 const authRoutes = require("./Routes/authRoutes");
 const itemRoutes = require("./Routes/itemRoutes");
 const adminRoutes = require("./Routes/adminRoutes");
+const handoverRoutes = require("./Routes/handoverRoutes");
+const { attachHandoverWebSocket } = require("./utils/handoverHub");
 
 const app = express();
 app.disable("x-powered-by");
@@ -176,6 +179,7 @@ connectDB();
 app.use("/api/auth", authRoutes);
 app.use("/api/items", itemRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/handovers", handoverRoutes);
 
 
 // Verify JWT token on every page load
@@ -369,9 +373,12 @@ app.use((err, req, res, next) => {
 });
 
 // ==========================================
-// 8. START SERVER ON PORT 3000 (0.0.0.0)
+// 8. START HTTP + WEBSOCKET SERVER ON PORT 3000 (0.0.0.0)
 // ==========================================
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, '0.0.0.0', () => {
+const server = http.createServer(app);
+attachHandoverWebSocket(server);
+
+server.listen(PORT, '0.0.0.0', () => {
     console.log(`Server is running on http://0.0.0.0:${PORT}`);
 });

@@ -69,10 +69,10 @@ async function loadReports() {
         reports = itemsArray.map(item => {
             const rawStatus = String(item.verificationStatus || item.status || "Pending").toLowerCase();
 
-            // Map 'claimed' to 'Resolved' so it matches your dashboard CSS & summary card
             let displayStatus = "Pending";
             if (rawStatus === "approved") displayStatus = "Approved";
             else if (rawStatus === "rejected") displayStatus = "Rejected";
+            else if (rawStatus === "returned") displayStatus = "Returned";
             else if (rawStatus === "resolved" || rawStatus === "claimed") displayStatus = "Resolved";
 
             const rawType = String(item.status || item.type || "found");
@@ -118,6 +118,8 @@ async function loadReports() {
     }
 }
 
+window.refreshDashboardReports = loadReports;
+
 /**
  * 2. Update summary card counts (with smooth count-up animation)
  */
@@ -144,7 +146,13 @@ function updateSummaryCards(data) {
     animateKpi(totalCountEl, data.length);
     animateKpi(pendingCountEl, data.filter(r => r.status.toLowerCase() === "pending").length);
     animateKpi(approvedCountEl, data.filter(r => r.status.toLowerCase() === "approved").length);
-    animateKpi(resolvedCountEl, data.filter(r => r.status.toLowerCase() === "resolved").length);
+    animateKpi(
+        resolvedCountEl,
+        data.filter(r => {
+            const st = r.status.toLowerCase();
+            return st === "resolved" || st === "returned";
+        }).length
+    );
 }
 
 /**

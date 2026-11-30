@@ -67,25 +67,39 @@ body {
 .flash {
     font-family: var(--font-heading) !important;
     font-weight: 700;
-    font-size: 1.25rem;
+    font-size: 1.2rem;
+    line-height: 1.4;
     letter-spacing: -0.01em;
     color: #002b5c;
     margin-bottom: 2.2vh;
+    width: 100%;
+    min-height: 1.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     text-align: center;
-    width: fit-content;
-    max-width: 80%;
-    overflow: hidden;
-    white-space: nowrap;
-    border-right: 3px solid #ffcc00;
-    animation:
-        typing 3.5s steps(32, end) forwards,
-        blink-caret 0.8s step-end 4,
-        remove-caret 0s 3.5s forwards;
     text-shadow: 0 2px 10px rgba(0, 43, 92, 0.1);
 }
 
-@keyframes remove-caret {
-    to { border-right-color: transparent; }
+.flash-text {
+    display: inline;
+    white-space: nowrap;
+}
+
+.flash-caret {
+    display: inline-block;
+    width: 3px;
+    height: 1.15em;
+    margin-left: 3px;
+    border-radius: 2px;
+    background-color: #ffcc00;
+    flex-shrink: 0;
+    animation: flash-caret-blink 0.8s steps(1, end) infinite;
+}
+
+.flash.is-typing .flash-caret {
+    animation: none;
+    opacity: 1;
 }
 
 /* =========================================================
@@ -286,14 +300,15 @@ body {
 /* =========================================================
    ANIMATIONS
 ========================================================= */
-@keyframes typing {
-    from { width: 0; }
-    to { width: 100%; }
+@keyframes flash-caret-blink {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0; }
 }
 
-@keyframes blink-caret {
-    from, to { border-color: transparent; }
-    50% { border-color: #ffcc00; }
+@media (prefers-reduced-motion: reduce) {
+    .flash-caret {
+        display: none;
+    }
 }
 
 /* =========================================================
@@ -309,7 +324,8 @@ body {
     }
 
     .flash {
-        font-size: 1.05rem;
+        font-size: 1.02rem;
+        min-height: 1.5rem;
     }
 
     .logo img {

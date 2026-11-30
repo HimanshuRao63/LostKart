@@ -148,3 +148,66 @@ test('memoryStore supports password reset code storage, attempt tracking, and pa
     assert.equal(updated.resetCodeAttempts, 0);
 });
 
+test('memoryStore manages handover sessions, chat messages, contact opt-in, PIN regeneration, and return completion', () => {
+    const store = createMemoryStore({ seed: true });
+    const priya = store.findUserByEmail('priya@lostkart.in');
+    const aarav = store.findUserByEmail('student@lostkart.in');
+    assert.ok(priya && aarav);
+
+    // Item 4 is reported by Priya Verma
+    const targetItem = store.findItemById('671000000000000000000004');
+    assert.equal(String(targetItem.reportedBy), String(priya._id));
+
+    const claim = store.createClaim({
+        itemId: targetItem._id,
+        claimantId: aarav._id,
+        brand: 'Local',
+        uniqueMarks: 'Tag 14',
+        distinctiveFeature: 'Brass ring'
+    });
+    store.decideClaim(claim._id, { status: 'verified', adminNotes: 'Verified' });
+
+    const handover = store.createOrGetHandoverForClaim(claim._id);
+    assert.ok(handover);
+    assert.equal(handover.status, 'active');
+    assert.match(handover.pinDisplay, /^\d{6}$/);
+    assert.equal(handover.messages.length, 1);
+
+    // Both participants see the handover
+    assert.equal(store.getHandoversForUser(priya._id).length, 1);
+    assert.equal(store.getHandoversForUser(aarav._id).length, 1);
+
+    // Send chat message & toggle contact sharing
+    store.addHandoverMessage(handover._id, {
+        senderId: aarav._id,
+        senderRole: 'claimant',
+        senderName: aarav.name,
+        body: 'Can we meet near the Main Gate?'
+    });
+    assert.equal(store.getHandoverById(handover._id).messages.length, 2);
+
+    store.setHandoverContactShare(handover._id, 'reporter', true);
+    assert.equal(store.getHandoverById(handover._id).reporterSharedContact, true);
+
+    // Regenerate PIN resets attempts
+    store.recordHandoverPinFailure(handover._id);
+    assert.equal(store.getHandoverById(handover._id).pinAttempts, 1);
+    const regen = store.regenerateHandoverPin(handover._id);
+    assert.equal(regen.handover.pinAttempts, 0);
+    assert.match(regen.pin, /^\d{6}$/);
+
+    // Complete handover marks item returned and closes contact sharing
+    store.completeHandover(handover._id, priya._id);
+    const done = store.getHandoverById(handover._id);
+    assert.equal(done.status, 'completed');
+    assert.equal(done.pinDisplay, '');
+    assert.equal(done.reporterSharedContact, false);
+    assert.equal(done.claimantSharedContact, false);
+    assert.equal(store.findItemById(targetItem._id).verificationStatus, 'returned');
+
+    // Admin claims feed reflects completed handover
+    const adminClaims = store.getClaims();
+    assert.equal(adminClaims[0].handoverStatus, 'completed');
+});
+
+

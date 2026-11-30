@@ -1,7 +1,9 @@
 const Item = require('../models/item');
 const User = require('../models/user');
 const Claim = require('../models/claim');
+const Handover = require('../models/handover');
 const { memoryStore, isDbConnected } = require('../DB/memoryStore');
+const { provisionHandoverForVerifiedClaim } = require('./handovercontroller');
 
 // 1. Get all pending items awaiting approval
 exports.getPendingItems = async (req, res) => {
@@ -157,15 +159,32 @@ exports.getClaims = async (req, res) => {
         const claims = await Claim.find()
             .populate({
                 path: 'itemId',
-                select: 'itemName category location description imagePath secretIdentifier status verificationStatus isVisible'
+                select: 'itemName category location description imagePath secretIdentifier status verificationStatus isVisible reportedBy'
             })
             .populate({
                 path: 'claimantId',
                 select: 'name email phone rollNo'
             })
-            .sort({ createdAt: -1 });
+            .sort({ createdAt: -1 })
+            .lean();
 
-        res.status(200).json(claims);
+        const claimIds = claims.map((c) => c._id);
+        const handovers = await Handover.find({ claimId: { $in: claimIds } })
+            .select('_id claimId status completedAt')
+            .lean();
+        const byClaimId = new Map(handovers.map((h) => [String(h.claimId), h]));
+
+        const enriched = claims.map((claim) => {
+            const h = byClaimId.get(String(claim._id));
+            return {
+                ...claim,
+                handoverId: h ? String(h._id) : null,
+                handoverStatus: h ? h.status : null,
+                handoverCompletedAt: h ? h.completedAt : null
+            };
+        });
+
+        res.status(200).json(enriched);
     } catch (err) {
         console.error("GET CLAIMS ERROR:", err);
         res.status(500).json({ error: err.message });
@@ -175,15 +194,34 @@ exports.getClaims = async (req, res) => {
 exports.decideClaim = async (req, res) => {
     try {
         const { status, adminNotes } = req.body; // 'verified' or 'rejected'
+        const portalUrl = `${req.protocol}://${req.get('host')}`;
 
         if (!isDbConnected()) {
             const claim = memoryStore.decideClaim(req.params.claimId, { status, adminNotes });
             if (!claim) {
                 return res.status(404).json({ message: "Claim not found" });
             }
+
+            let handoverSummary = null;
+            let emailResult = { mode: 'in-app-only', sentCount: 0 };
+            if (status === 'verified') {
+                const provisioned = await provisionHandoverForVerifiedClaim({ claim, portalUrl });
+                if (provisioned.handover) {
+                    handoverSummary = {
+                        _id: provisioned.handover._id,
+                        status: provisioned.handover.status
+                    };
+                }
+                emailResult = provisioned.emailResult;
+            }
+
             return res.status(200).json({
-                message: `Claim marked as ${status}. Verification data preserved.`,
-                claim
+                message: status === 'verified'
+                    ? 'Claim verified! Private handover chat & 6-digit pickup PIN unlocked for both users.'
+                    : `Claim marked as ${status}. Verification data preserved.`,
+                claim,
+                handover: handoverSummary,
+                emailNotification: emailResult
             });
         }
 
@@ -197,16 +235,31 @@ exports.decideClaim = async (req, res) => {
             return res.status(404).json({ message: "Claim not found" });
         }
 
+        let handoverSummary = null;
+        let emailResult = { mode: 'in-app-only', sentCount: 0 };
+
         if (status === 'verified') {
             await Item.findByIdAndUpdate(claim.itemId, {
                 verificationStatus: 'claimed',
                 isVisible: false
             });
+            const provisioned = await provisionHandoverForVerifiedClaim({ claim, portalUrl });
+            if (provisioned.handover) {
+                handoverSummary = {
+                    _id: String(provisioned.handover._id),
+                    status: provisioned.handover.status
+                };
+            }
+            emailResult = provisioned.emailResult;
         }
 
         res.status(200).json({
-            message: `Claim marked as ${status}. Verification data preserved.`,
-            claim
+            message: status === 'verified'
+                ? 'Claim verified! Private handover chat & 6-digit pickup PIN unlocked for both users.'
+                : `Claim marked as ${status}. Verification data preserved.`,
+            claim,
+            handover: handoverSummary,
+            emailNotification: emailResult
         });
     } catch (err) {
         console.error("DECIDE CLAIM ERROR:", err);

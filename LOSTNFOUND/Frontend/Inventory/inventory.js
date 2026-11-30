@@ -1,6 +1,7 @@
 let allItems = [];
 let sortDescending = true;
 const API_BASE_URL = 'https://lostkart.onrender.com';
+
 // 1. Fetch approved items from backend (with weak-network retries & cache fallback)
 async function fetchItems() {
     const container = document.getElementById('itemsContainer');
