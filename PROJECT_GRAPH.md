@@ -1,0 +1,238 @@
+# LostKart — Project Architecture Graph
+
+High-density architectural map of the LostKart Lost & Found platform (`Express 5` + `Mongoose`/in-memory fallback backend serving a vanilla HTML/CSS/JS frontend).
+
+---
+
+## 1. Directory Tree
+
+```text
+/
+├── package.json                                  # Root scripts (dev/start/build/lint) & Node dependencies
+├── .env.example                                  # Environment variable template (keys only)
+├── README.md                                     # Project overview
+└── LOSTNFOUND/
+    ├── Backend/
+    │   ├── server.js                             # Express entry point, gzip/CORS, inline user routes, static frontend host
+    │   ├── package.json                          # Legacy backend manifest mirroring root dependencies
+    │   ├── DB/
+    │   │   ├── db.js                             # Mongoose connector with graceful fallback to memoryStore
+    │   │   ├── cloudinary.js                     # Cloudinary v2 SDK config from environment variables
+    │   │   ├── memoryStore.js                    # Seeded in-memory fallback DB (users/items/claims) & upload URL resolver
+    │   │   └── memoryStore.test.js               # node:test suite for memoryStore operations
+    │   ├── models/
+    │   │   ├── user.js                           # Mongoose User schema (identity, password policy, role, block, reset OTP)
+    │   │   ├── item.js                           # Mongoose Item schema (lost/found report, moderation & visibility flags)
+    │   │   └── claim.js                          # Mongoose Claim schema (5 ownership proof fields & admin decision)
+    │   ├── middleware/
+    │   │   ├── token.js                          # Bearer JWT verification middleware attaching req.user
+    │   │   ├── verifyAdmin.js                    # Admin role & active (non-blocked) account guard middleware
+    │   │   └── upload.js                         # Standalone Multer/Cloudinary upload middleware (unused; duplicated in itemRoutes)
+    │   ├── Routes/
+    │   │   ├── authRoutes.js                     # /api/auth router (register, login, password reset, me)
+    │   │   ├── itemRoutes.js                     # /api/items router + Multer/Cloudinary/memory storage setup
+    │   │   ├── adminRoutes.js                    # /api/admin router (all routes guarded by verifyToken + verifyAdmin)
+    │   │   └── upload.js                         # Legacy commented-out upload router (inactive)
+    │   ├── controllers/
+    │   │   ├── authcontroller.js                 # Register, login, getMe, and 2-step forgot/reset password logic
+    │   │   ├── itemcontroller.js                 # Report found/lost items, public inventory feed, and submit claims
+    │   │   └── admincontroller.js                # Pending queue, moderation, visibility toggle, delete, user block, claims
+    │   └── utils/
+    │       ├── passwordReset.js                  # Password regex, JWT secret getter, SHA-256 OTP generation & timing-safe check
+    │       ├── passwordReset.test.js             # node:test suite for passwordReset utilities
+    │       ├── authRedirect.js                   # Pure JWT payload decoder & role-based post-login redirect resolver
+    │       ├── authRedirect.test.js              # node:test suite for authRedirect helpers
+    │       ├── networkQueueLogic.js              # Pure retry/backoff, image resize math, and offline queue helpers
+    │       └── networkQueueLogic.test.js         # node:test suite for networkQueueLogic
+    └── Frontend/
+        ├── vercel.json                           # Vercel root redirect & /api/* proxy rewrite to Render backend
+        ├── 404.html                              # Custom 404 error page for unmatched non-API routes
+        ├── homepage/
+        │   ├── index.html                        # Main landing portal (hero, live stats, categories, about, FAQ, footer)
+        │   ├── script.js                         # Greeting, rotating taglines, live stats, scroll reveals & nav controls
+        │   ├── authGuard.js                      # Pre-paint JWT verifier (/api/auth/verify), bfcache guard & global logout
+        │   ├── privacy-policy.html               # Static privacy policy page
+        │   ├── js/
+        │   │   ├── theme.js                      # Light/dark theme manager & global page loader (window.LostKartLoader)
+        │   │   ├── toast.js                      # Global toast notifications (window.showToast)
+        │   │   └── networkForm.js                # Weak-network toolkit (window.LostKartNet: compression, drafts, retry, outbox, cache)
+        │   ├── css/                              # style.css, home.css, howitworks.css, about.css, theme-utils.css
+        │   ├── dashboard/
+        │   │   ├── dashboard.html                # User "My Reports" dashboard markup
+        │   │   ├── dashboard.js                  # Fetches /api/items/my-reports, renders KPI counts, search & status filter
+        │   │   └── dashboard.css                 # User dashboard stylesheet
+        │   └── update profile/
+        │       ├── update-profile.html           # User profile view/edit form (email & mobile editable)
+        │       ├── update-profile.js             # Loads/updates /api/user/profile with validation & offline outbox queue
+        │       └── update-profile.css            # Profile page stylesheet
+        ├── login/
+        │   ├── login.html                        # Sign-in page with inline password visibility toggle
+        │   ├── login.js                          # Submits login, persists token/user, redirects by role
+        │   ├── login.css                         # Shared auth styling (login & forgot-password)
+        │   ├── register.html                     # Registration page with inline JS password strength meter & draft auto-save
+        │   ├── register.css                      # Registration page stylesheet
+        │   ├── forgot-password.html              # 2-step password reset page (identity check -> 6-digit OTP + new password)
+        │   └── forgot-password.js                # Handles /api/auth/forgot-password & /api/auth/reset-password flow
+        ├── Inventory/
+        │   ├── inventory.html                    # Public approved-items catalog, item detail modal & ownership claim modal
+        │   ├── inventory.js                      # Fetches /api/items, category/date filters, claim submission + offline queue
+        │   └── inventory.css                     # Inventory page stylesheet
+        ├── Report/
+        │   ├── found.html                        # Found item submission form (required photo + category/location/description)
+        │   ├── founditem.js                      # Camera/gallery picker, Canvas JPEG compression, drafts & /api/items/found submit
+        │   ├── found.css                         # Found report form stylesheet
+        │   ├── Lost.html                         # Lost item submission form (optional photo + full item metadata)
+        │   ├── lostitem.js                       # Camera/gallery picker, JPEG compression, drafts & /api/items/lost submit
+        │   └── Lost.css                          # Lost report form stylesheet
+        └── Admin/
+            ├── dashboard.html                    # Admin console UI with inline JWT role guard, tabs, action modal & lightbox
+            ├── admin.js                          # Moderation queue, claims verification, all listings, visibility & delete actions
+            └── admin.css                         # Admin console stylesheet
+```
+
+---
+
+## 2. Entry Points & Routing
+
+### Server Entry Point
+- `npm start` / `npm run dev` -> `LOSTNFOUND/Backend/server.js` (listens on `0.0.0.0:${PORT || 3000}`, mounts `/api/*`, serves `LOSTNFOUND/Frontend/` statically).
+
+### Frontend Routes / Pages
+| Path | Auth Guard | Notes |
+| --- | --- | --- |
+| `/` | Redirect | Redirects to `/homepage/index.html` (`server.js` & `vercel.json`) |
+| `/homepage/index.html` | `authGuard.js` | Main campus portal & live inventory counters |
+| `/homepage/dashboard/dashboard.html` | `authGuard.js` | User's submitted reports & status summary |
+| `/homepage/update%20profile/update-profile.html` | Token-aware | View/edit email & mobile (no `authGuard.js` script tag) |
+| `/homepage/privacy-policy.html` | Public | Privacy policy document |
+| `/login/login.html` | Public | Redirects `admin` -> `../Admin/dashboard.html`, `user` -> `../homepage/index.html` |
+| `/login/register.html` | Public | Student signup (inline script) |
+| `/login/forgot-password.html` | Public | 2-step email+rollNo reset code flow |
+| `/Inventory/inventory.html` | Public browse | Supports `?category=<cat>`; claiming requires `localStorage.token` |
+| `/Report/found.html` | `authGuard.js` | Report a found item (photo required) |
+| `/Report/Lost.html` | `authGuard.js` | Report a lost item (photo optional) |
+| `/Admin/dashboard.html` | `authGuard.js` + inline admin check | Admin moderation & ownership claim console |
+| `/*` (non-API unmatched) | Public | Serves `/404.html` |
+
+### Backend API Endpoints
+| Method + Path | Middleware | Controller / Handler |
+| --- | --- | --- |
+| `POST /api/auth/register` | — | `controllers/authcontroller.js#registerUser` |
+| `POST /api/auth/login` | — | `controllers/authcontroller.js#loginUser` |
+| `POST /api/auth/forgot-password` | — | `controllers/authcontroller.js#forgotPassword` |
+| `POST /api/auth/reset-password` | — | `controllers/authcontroller.js#resetPassword` |
+| `GET /api/auth/me` | `verifyToken` | `controllers/authcontroller.js#getMe` |
+| `GET /api/auth/verify` | `verifyToken` | `server.js` (inline JWT validity response) |
+| `GET /api/user/profile` | `verifyToken` | `server.js` (inline current user profile fetch) |
+| `PUT /api/user/profile` | `verifyToken` | `server.js` (inline profile update: email, mobile/phone, name, rollno/rollNo) |
+| `GET /api/user/reports` | `verifyToken` | `server.js` (inline current user's reported items) |
+| `GET /api/items` | — | `controllers/itemcontroller.js#getItems` (approved & visible items only; hides `secretIdentifier`) |
+| `GET /api/items/my-reports` | `verifyToken` | `Routes/itemRoutes.js` (inline current user's reported items) |
+| `POST /api/items/found` | `verifyToken`, `uploadItem.single('image')` | `controllers/itemcontroller.js#reportFoundItem` |
+| `POST /api/items/lost` | `verifyToken`, `uploadItem.single('image')` | `controllers/itemcontroller.js#reportLostItem` |
+| `POST /api/items/:id/claim` | `verifyToken`, `uploadClaimProof.single('proofImage')` | `controllers/itemcontroller.js#claimItem` |
+| `GET /api/admin/items/pending` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#getPendingItems` |
+| `GET /api/admin/items` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#getAllAdminItems` |
+| `PATCH /api/admin/items/:id/moderate` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#moderateItem` |
+| `PATCH /api/admin/items/:id/visibility` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#toggleItemVisibility` |
+| `DELETE /api/admin/items/:id` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#deleteItem` |
+| `PATCH /api/admin/users/:id/block` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#setUserBlockStatus` |
+| `GET /api/admin/claims` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#getClaims` |
+| `PATCH /api/admin/claims/:claimId/decide` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#decideClaim` |
+
+> **API Base URL Note:** `login/login.js` and `Inventory/inventory.js` (`GET /api/items`) currently target `https://lostkart.onrender.com`; all other frontend calls use relative `/api/...` paths.
+
+---
+
+## 3. Database & State
+
+### Persistence & Fallback Architecture
+- **Primary DB:** MongoDB via Mongoose (`DB/db.js`, `bufferCommands: false`).
+- **Offline/Dev Fallback:** `DB/memoryStore.js` activates whenever `mongoose.connection.readyState !== 1` (`!isDbConnected()`). Pre-seeded with demo student (`student@lostkart.in` / `Student@123`), demo admin (`admin@lostkart.in` / `Admin@123`), and 5 campus items (4 approved, 1 pending).
+- **Media Storage:** Cloudinary (`LO$TKART/{lost|found}/{category}` and `LO$TKART/claims_proof`, 5MB limit) when Cloudinary env vars exist; otherwise `multer.memoryStorage()` serialized to base64 `data:` URIs via `resolveUploadedFileUrl`.
+
+### Data Models / Schemas
+- **`User` (`models/user.js`):** `name*`, `rollNo*` (unique), `phone*`, `email*` (unique), `course`, `password*` (bcrypt hash; plaintext validated against 8–64 char strong regex), `role` (`user`|`admin`), `isBlocked`, `blockReason`, `resetCodeHash`, `resetCodeExpires`, `resetCodeAttempts`, `createdAt`/`updatedAt`. *(Inline profile updates also write `mobile`/`rollno` aliases.)*
+- **`Item` (`models/item.js`):** `status*` (`lost`|`found`), `itemName`, `date`, `location*`, `category` (`stationary`|`electronics`|`documents`|`accessories`|`other`), `colour`, `time`, `description`, `imagePath`, `verificationStatus` (`pending`|`approved`|`rejected`|`claimed`), `showImage` (bool; `false` swaps to inline SVG hidden-image placeholder), `isVisible`, `rejectionReason`, `secretIdentifier` (omitted from public API), `reportedBy` (`ObjectId -> User`), `createdAt`/`updatedAt`.
+- **`Claim` (`models/claim.js`):** `itemId*` (`ObjectId -> Item`), `claimantId*` (`ObjectId -> User`), `brand`, `uniqueMarks*`, `distinctiveFeature*`, `contentInside`, `additionalInfo`, `proofImageUrl`, `status` (`pending`|`verified`|`rejected`), `adminNotes`, `createdAt`/`updatedAt`. *(Verifying a claim marks the linked item `verificationStatus: 'claimed'` and `isVisible: false`.)*
+
+### Client Global State & Auth Stores
+- **Auth (`localStorage`):** `token` (JWT `{ id, role }`, 1d expiry; fallback reads `jwt_token`, `authToken`) and `lostkartUser` (serialized user object; fallback reads `user`, `currentUser`). Cleared globally on logout by `authGuard.js`.
+- **UI Globals (`window` & `localStorage`):** `localStorage.theme` (`light`|`dark`), `window.toggleTheme`, `window.LostKartLoader` (`theme.js`), `window.showToast` (`toast.js`).
+- **Weak-Network Store (`window.LostKartNet` in `networkForm.js`):**
+  - `localStorage.lk_offline_outbox_v1` — FIFO queue (max 8 items) of failed/offline `FormData` or JSON submissions, auto-flushed on `window.online` / `load`.
+  - `localStorage.lk_form_draft_v1_<key>` — Auto-saved form drafts (`found_item`, `lost_item`, `register_form`, 7d TTL).
+  - `localStorage.lk_api_cache_v1_<key>` — Offline read cache (`inventory_items`, `my_reports`, 24h TTL).
+- **Page-Local Runtime State:** `adminState` (`Admin/admin.js`), `allItems` / `sortDescending` (`Inventory/inventory.js`), `reports` (`homepage/dashboard/dashboard.js`).
+
+---
+
+## 4. Dependency Graph
+
+### Backend Module Graph
+- `server.js` -> `DB/db.js` (MongoDB connect on startup)
+- `server.js` -> `DB/memoryStore.js` (DB status check & inline profile/reports fallback)
+- `server.js` -> `middleware/token.js` (protect `/api/auth/verify`, `/api/user/*`)
+- `server.js` -> `models/user.js` (profile queries/updates)
+- `server.js` -> `Routes/authRoutes.js`, `Routes/itemRoutes.js`, `Routes/adminRoutes.js` (API router mounting)
+- `Routes/authRoutes.js` -> `middleware/token.js` (guard `/me`)
+- `Routes/authRoutes.js` -> `controllers/authcontroller.js` (auth handlers)
+- `Routes/itemRoutes.js` -> `DB/cloudinary.js` (Cloudinary upload storage)
+- `Routes/itemRoutes.js` -> `DB/memoryStore.js` (`my-reports` offline fallback)
+- `Routes/itemRoutes.js` -> `middleware/token.js` (guard report/claim/my-reports routes)
+- `Routes/itemRoutes.js` -> `controllers/itemcontroller.js` (item & claim handlers)
+- `Routes/adminRoutes.js` -> `middleware/token.js`, `middleware/verifyAdmin.js` (router-wide admin guard)
+- `Routes/adminRoutes.js` -> `controllers/admincontroller.js` (moderation & claim handlers)
+- `controllers/authcontroller.js` -> `models/user.js`, `DB/memoryStore.js` (user persistence)
+- `controllers/authcontroller.js` -> `utils/passwordReset.js` (password validation, JWT secret, OTP hash/verify)
+- `controllers/itemcontroller.js` -> `models/item.js`, `models/user.js`, `models/claim.js`, `DB/memoryStore.js` (item/claim persistence & upload URL resolution)
+- `controllers/admincontroller.js` -> `models/item.js`, `models/user.js`, `models/claim.js`, `DB/memoryStore.js` (admin CRUD & moderation)
+- `middleware/token.js` -> `utils/passwordReset.js` (`getJwtSecret` for JWT verify)
+- `middleware/verifyAdmin.js` -> `models/user.js`, `DB/memoryStore.js` (verify admin role & block status)
+- `middleware/upload.js` -> `DB/cloudinary.js` (standalone multer config; currently unused)
+
+### Frontend Module & API Graph
+- `homepage/index.html` -> `theme.js`, `authGuard.js`, `toast.js`, `networkForm.js`, `homepage/script.js`
+- `homepage/script.js` -> `window.LostKartNet` -> `GET /api/items` (live hero stats + cache)
+- `homepage/authGuard.js` -> `GET /api/auth/verify` (session check & redirect to `login.html`)
+- `homepage/dashboard/dashboard.html` -> `theme.js`, `authGuard.js`, `toast.js`, `networkForm.js`, `dashboard.js`
+- `homepage/dashboard/dashboard.js` -> `window.LostKartNet` -> `GET /api/items/my-reports`
+- `homepage/update profile/update-profile.html` -> `theme.js`, `toast.js`, `networkForm.js`, `update-profile.js`
+- `homepage/update profile/update-profile.js` -> `window.LostKartNet`, `window.showToast` -> `GET/PUT /api/user/profile`
+- `login/login.html` -> `theme.js`, `toast.js`, `networkForm.js`, `login.js`
+- `login/login.js` -> `window.LostKartNet`, `window.showToast` -> `POST /api/auth/login` *(mirrors `utils/authRedirect.js`)*
+- `login/register.html` (inline JS) -> `window.LostKartNet`, `window.showToast` -> `POST /api/auth/register`
+- `login/forgot-password.html` -> `theme.js`, `toast.js`, `networkForm.js`, `forgot-password.js`
+- `login/forgot-password.js` -> `window.LostKartNet`, `window.showToast` -> `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`
+- `Inventory/inventory.html` -> `theme.js`, `toast.js`, `networkForm.js`, `inventory.js`
+- `Inventory/inventory.js` -> `window.LostKartNet`, `window.showToast` -> `GET /api/items`, `POST /api/items/:id/claim`
+- `Report/found.html` -> `theme.js`, `authGuard.js`, `toast.js`, `networkForm.js`, `founditem.js`
+- `Report/founditem.js` -> `window.LostKartNet`, `window.showToast` -> `POST /api/items/found`
+- `Report/Lost.html` -> `theme.js`, `authGuard.js`, `toast.js`, `networkForm.js`, `lostitem.js`
+- `Report/lostitem.js` -> `window.LostKartNet`, `window.showToast` -> `POST /api/items/lost`
+- `Admin/dashboard.html` -> `authGuard.js`, `theme.js`, `toast.js`, `networkForm.js`, `admin.js` *(inline JWT admin check mirrors `utils/authRedirect.js`)*
+- `Admin/admin.js` -> `window.LostKartNet`, `window.showToast` -> `/api/admin/*` (items, moderation, visibility, delete, claims)
+- `homepage/js/networkForm.js` -> *(browser mirror of `Backend/utils/networkQueueLogic.js`)*
+
+---
+
+## 5. Environment & Config
+
+### Environment Variables (`.env` / `.env.example`, values omitted)
+| Variable | Required? | Purpose |
+| --- | --- | --- |
+| `MONGO_URI` | Optional (prod: yes) | MongoDB Atlas/local URI; omitted falls back to `memoryStore` |
+| `JWT_SECRET` | Optional (prod: yes) | Secret for signing/verifying JWTs; omitted uses ephemeral runtime random hex |
+| `CLOUDINARY_CLOUD_NAME` | Optional | Cloudinary account cloud name for item/proof uploads |
+| `CLOUDINARY_API_KEY` | Optional | Cloudinary API key (with cloud name + secret; omitted uses in-memory data URIs) |
+| `CLOUDINARY_API_SECRET` | Optional | Cloudinary API secret |
+| `RESEND_API_KEY` | Optional | Resend API bearer key for password-reset emails (omitted falls back to in-app OTP display) |
+| `EMAIL_FROM` | Optional | Verified sender address for Resend password-reset emails |
+| `PORT` | Optional | HTTP listen port (defaults to `3000` in `server.js`) |
+| `NODE_ENV` | Optional | Set to `production` to mask internal stack/error details in global error handler |
+
+### Deployment & Configuration Files
+- `/.env.example` — Template listing backend environment keys.
+- `/package.json` — Root Node manifest (`dev`/`start` run `node LOSTNFOUND/Backend/server.js`; `build`/`lint` run `node --check`).
+- `/LOSTNFOUND/Backend/package.json` — Legacy backend-local package manifest.
+- `/LOSTNFOUND/Frontend/vercel.json` — Vercel frontend deployment config (root redirect to `/homepage/index.html` and `/api/(.*)` rewrite to `https://lostkart.onrender.com/api/$1`).
