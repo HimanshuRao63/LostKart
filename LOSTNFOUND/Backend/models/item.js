@@ -37,7 +37,7 @@ const itemSchema = new mongoose.Schema({
     // Required moderation & visibility flags
     verificationStatus: {
         type: String,
-        enum: ['pending', 'approved', 'rejected', 'claimed'],
+        enum: ['pending', 'approved', 'rejected', 'claimed', 'returned'],
         default: 'pending'
     },
     showImage: {

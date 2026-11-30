@@ -437,7 +437,11 @@ function renderClaims() {
 
             let statusHtml = '<span class="status-text status-pending"><i class="fa-solid fa-clock"></i> Under Review</span>';
             if (st === 'verified') {
-                statusHtml = '<span class="status-text status-verified"><i class="fa-solid fa-circle-check"></i> Verified &amp; Claimed</span>';
+                if (claim.handoverStatus === 'completed' || item.verificationStatus === 'returned') {
+                    statusHtml = '<span class="status-text status-verified"><i class="fa-solid fa-handshake"></i> Returned to Owner</span>';
+                } else {
+                    statusHtml = '<span class="status-text status-verified"><i class="fa-solid fa-circle-check"></i> Verified &middot; Awaiting Pickup</span>';
+                }
             } else if (st === 'rejected') {
                 statusHtml = '<span class="status-text status-rejected"><i class="fa-solid fa-circle-xmark"></i> Rejected</span>';
             }
@@ -522,8 +526,16 @@ function renderClaims() {
                                         `
                                         : `
                                             <span class="claim-resolved-note">
-                                                <i class="fa-solid fa-lock"></i>
-                                                ${claim.adminNotes ? `Resolved — Note: ${escapeHtml(claim.adminNotes)}` : 'Resolved and retained in audit log.'}
+                                                <i class="fa-solid ${claim.handoverStatus === 'completed' ? 'fa-circle-check' : 'fa-lock'}"></i>
+                                                ${
+                                                    claim.handoverStatus === 'completed'
+                                                        ? `Handover confirmed via 6-digit PIN${claim.handoverCompletedAt ? ` on ${escapeHtml(formatDateTime(claim.handoverCompletedAt))}` : ''}.`
+                                                        : st === 'verified'
+                                                          ? 'Private handover chat & 6-digit pickup PIN active for reporter and claimant.'
+                                                          : claim.adminNotes
+                                                            ? `Resolved — Note: ${escapeHtml(claim.adminNotes)}`
+                                                            : 'Resolved and retained in audit log.'
+                                                }
                                             </span>
                                         `
                                 }
@@ -605,11 +617,11 @@ function renderAllItems() {
                         </div>
                     </td>
                     <td data-label="Status">
-                        <div class="status-text status-${vStatus}">
-                            <i class="fa-solid ${vStatus === 'approved' ? 'fa-circle-check' : vStatus === 'rejected' ? 'fa-circle-xmark' : 'fa-clock'}"></i>
+                        <div class="status-text status-${vStatus === 'returned' ? 'verified' : vStatus}">
+                            <i class="fa-solid ${vStatus === 'approved' || vStatus === 'returned' ? 'fa-circle-check' : vStatus === 'rejected' ? 'fa-circle-xmark' : 'fa-clock'}"></i>
                             ${escapeHtml(statusLabel)}
                         </div>
-                        <div class="reporter-sub">${isVisible ? 'Visible in inventory' : 'Hidden from inventory'}</div>
+                        <div class="reporter-sub">${vStatus === 'returned' ? 'Physically handed over via PIN' : isVisible ? 'Visible in inventory' : 'Hidden from inventory'}</div>
                     </td>
                     <td data-label="Date">
                         <span class="tabular-num">${escapeHtml(formatDate(item.createdAt))}</span>
@@ -756,9 +768,10 @@ async function executeClaimDecision(claimId, status, adminNotes = '') {
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
             notify(
-                status === 'verified'
-                    ? 'Claim verified and item removed from public inventory.'
-                    : 'Claim rejected.',
+                data.message ||
+                    (status === 'verified'
+                        ? 'Claim verified! Private handover chat & 6-digit pickup PIN unlocked.'
+                        : 'Claim rejected.'),
                 'success'
             );
             await loadAllAdminData();
@@ -933,8 +946,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 });
             } else {
                 openActionModal({
-                    title: 'Verify & Hand Over',
-                    message: `Confirm ownership for "${itemTitle}"? The item will be marked as claimed and removed from public inventory.`,
+                    title: 'Verify & Unlock Handover',
+                    message: `Confirm ownership for "${itemTitle}"? This opens private handover chat, alerts both users, and generates a 6-digit pickup PIN.`,
                     confirmText: 'Verify Claim',
                     danger: false,
                     requireReason: false,

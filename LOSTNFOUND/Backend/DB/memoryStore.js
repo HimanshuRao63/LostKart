@@ -1,6 +1,10 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
+const {
+    generateHandoverPin,
+    hashHandoverPin
+} = require('../utils/handoverLogic');
 
 function generateObjectId() {
     return crypto.randomBytes(12).toString('hex');
@@ -39,11 +43,13 @@ function createMemoryStore({ seed = true } = {}) {
     const users = [];
     const items = [];
     const claims = [];
+    const handovers = [];
 
     if (seed) {
         const now = new Date();
         const studentId = '670000000000000000000001';
         const adminId = '670000000000000000000002';
+        const secondStudentId = '670000000000000000000003';
 
         users.push(
             {
@@ -73,6 +79,22 @@ function createMemoryStore({ seed = true } = {}) {
                 course: 'Administration',
                 password: bcrypt.hashSync('Admin@123', 10),
                 role: 'admin',
+                isBlocked: false,
+                blockReason: '',
+                createdAt: now,
+                updatedAt: now
+            },
+            {
+                _id: secondStudentId,
+                name: 'Priya Verma',
+                rollNo: 'DU2024EC08',
+                rollno: 'DU2024EC08',
+                phone: '9811223344',
+                mobile: '9811223344',
+                email: 'priya@lostkart.in',
+                course: 'B.Sc. Electronics',
+                password: bcrypt.hashSync('Priya@123', 10),
+                role: 'user',
                 isBlocked: false,
                 blockReason: '',
                 createdAt: now,
@@ -149,7 +171,7 @@ function createMemoryStore({ seed = true } = {}) {
                 isVisible: true,
                 rejectionReason: '',
                 secretIdentifier: 'Key tag number 14',
-                reportedBy: adminId,
+                reportedBy: secondStudentId,
                 createdAt: new Date(now.getTime() - 1000 * 60 * 60 * 36),
                 updatedAt: now
             },
@@ -446,6 +468,7 @@ function createMemoryStore({ seed = true } = {}) {
                 .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
                 .map((claim) => {
                     const item = items.find((i) => String(i._id) === String(claim.itemId));
+                    const handover = handovers.find((h) => String(h.claimId) === String(claim._id));
                     const populatedItem = item
                         ? {
                               _id: item._id,
@@ -457,15 +480,31 @@ function createMemoryStore({ seed = true } = {}) {
                               secretIdentifier: item.secretIdentifier,
                               status: item.status,
                               verificationStatus: item.verificationStatus,
-                              isVisible: item.isVisible
+                              isVisible: item.isVisible,
+                              reportedBy: item.reportedBy
                           }
                         : null;
                     return {
                         ...claim,
                         itemId: populatedItem,
-                        claimantId: populateReporter(claim.claimantId, ['name', 'email', 'phone', 'rollNo'])
+                        claimantId: populateReporter(claim.claimantId, ['name', 'email', 'phone', 'rollNo']),
+                        handoverId: handover ? handover._id : null,
+                        handoverStatus: handover ? handover.status : null,
+                        handoverCompletedAt: handover ? handover.completedAt : null
                     };
                 });
+        },
+
+        findItemById(id) {
+            if (!id) return null;
+            const found = items.find((i) => String(i._id) === String(id));
+            return found ? { ...found } : null;
+        },
+
+        findClaimById(id) {
+            if (!id) return null;
+            const found = claims.find((c) => String(c._id) === String(id));
+            return found ? { ...found } : null;
         },
 
         decideClaim(claimId, { status, adminNotes }) {
@@ -484,6 +523,156 @@ function createMemoryStore({ seed = true } = {}) {
                 }
             }
             return { ...claim };
+        },
+
+        createOrGetHandoverForClaim(claimId) {
+            const existing = handovers.find((h) => String(h.claimId) === String(claimId));
+            if (existing) return existing;
+
+            const claim = claims.find((c) => String(c._id) === String(claimId));
+            if (!claim) return null;
+            const item = items.find((i) => String(i._id) === String(claim.itemId));
+            if (!item || !item.reportedBy) return null;
+
+            const now = new Date();
+            const pin = generateHandoverPin();
+            const handover = {
+                _id: generateObjectId(),
+                claimId: claim._id,
+                itemId: item._id,
+                reporterId: item.reportedBy,
+                claimantId: claim.claimantId,
+                status: 'active',
+                pinHash: hashHandoverPin(pin),
+                pinDisplay: pin,
+                pinAttempts: 0,
+                pinGeneratedAt: now,
+                reporterSharedContact: false,
+                reporterSharedAt: null,
+                claimantSharedContact: false,
+                claimantSharedAt: null,
+                reporterLastReadAt: null,
+                claimantLastReadAt: null,
+                completedAt: null,
+                completedBy: null,
+                messages: [
+                    {
+                        _id: generateObjectId(),
+                        senderId: null,
+                        senderRole: 'system',
+                        senderName: 'LO$TKART',
+                        body: `Claim verified by admin for "${item.itemName || 'this item'}". Coordinate your campus pickup here, optionally unlock contact info, and confirm handover with the 6-digit pickup PIN.`,
+                        createdAt: now
+                    }
+                ],
+                createdAt: now,
+                updatedAt: now
+            };
+            handovers.push(handover);
+            return handover;
+        },
+
+        getHandoverById(handoverId) {
+            return handovers.find((h) => String(h._id) === String(handoverId)) || null;
+        },
+
+        getHandoverByClaimId(claimId) {
+            return handovers.find((h) => String(h.claimId) === String(claimId)) || null;
+        },
+
+        getHandoversForUser(userId) {
+            const uid = String(userId);
+            return handovers
+                .filter((h) => String(h.reporterId) === uid || String(h.claimantId) === uid)
+                .slice()
+                .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+        },
+
+        addHandoverMessage(handoverId, { senderId = null, senderRole, senderName, body }) {
+            const handover = handovers.find((h) => String(h._id) === String(handoverId));
+            if (!handover) return null;
+            const now = new Date();
+            const msg = {
+                _id: generateObjectId(),
+                senderId: senderId || null,
+                senderRole,
+                senderName: senderName || 'System',
+                body,
+                createdAt: now
+            };
+            handover.messages.push(msg);
+            if (senderRole === 'reporter') handover.reporterLastReadAt = now;
+            if (senderRole === 'claimant') handover.claimantLastReadAt = now;
+            handover.updatedAt = now;
+            return { handover, message: { ...msg } };
+        },
+
+        markHandoverRead(handoverId, viewerRole) {
+            const handover = handovers.find((h) => String(h._id) === String(handoverId));
+            if (!handover) return null;
+            const now = new Date();
+            if (viewerRole === 'reporter') handover.reporterLastReadAt = now;
+            if (viewerRole === 'claimant') handover.claimantLastReadAt = now;
+            return handover;
+        },
+
+        setHandoverContactShare(handoverId, viewerRole, shared) {
+            const handover = handovers.find((h) => String(h._id) === String(handoverId));
+            if (!handover) return null;
+            const now = new Date();
+            const val = Boolean(shared);
+            if (viewerRole === 'reporter') {
+                handover.reporterSharedContact = val;
+                handover.reporterSharedAt = val ? now : null;
+            } else if (viewerRole === 'claimant') {
+                handover.claimantSharedContact = val;
+                handover.claimantSharedAt = val ? now : null;
+            }
+            handover.updatedAt = now;
+            return handover;
+        },
+
+        regenerateHandoverPin(handoverId) {
+            const handover = handovers.find((h) => String(h._id) === String(handoverId));
+            if (!handover || handover.status !== 'active') return null;
+            const now = new Date();
+            const pin = generateHandoverPin();
+            handover.pinHash = hashHandoverPin(pin);
+            handover.pinDisplay = pin;
+            handover.pinAttempts = 0;
+            handover.pinGeneratedAt = now;
+            handover.updatedAt = now;
+            return { handover, pin };
+        },
+
+        recordHandoverPinFailure(handoverId) {
+            const handover = handovers.find((h) => String(h._id) === String(handoverId));
+            if (!handover) return null;
+            handover.pinAttempts = (handover.pinAttempts || 0) + 1;
+            handover.updatedAt = new Date();
+            return handover;
+        },
+
+        completeHandover(handoverId, completedBy) {
+            const handover = handovers.find((h) => String(h._id) === String(handoverId));
+            if (!handover) return null;
+            const now = new Date();
+            handover.status = 'completed';
+            handover.completedAt = now;
+            handover.completedBy = completedBy || null;
+            handover.pinDisplay = '';
+            handover.pinHash = '';
+            handover.reporterSharedContact = false;
+            handover.claimantSharedContact = false;
+            handover.updatedAt = now;
+
+            const item = items.find((i) => String(i._id) === String(handover.itemId));
+            if (item) {
+                item.verificationStatus = 'returned';
+                item.isVisible = false;
+                item.updatedAt = now;
+            }
+            return handover;
         }
     };
 }
