@@ -43,7 +43,9 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
     │       ├── authRedirect.js                   # Pure JWT payload decoder & role-based post-login redirect resolver
     │       ├── authRedirect.test.js              # node:test suite for authRedirect helpers
     │       ├── networkQueueLogic.js              # Pure retry/backoff, image resize math, and offline queue helpers
-    │       └── networkQueueLogic.test.js         # node:test suite for networkQueueLogic
+    │       ├── networkQueueLogic.test.js         # node:test suite for networkQueueLogic
+    │       ├── typewriterLogic.js                # Pure looping typewriter state machine for login .flash heading
+    │       └── typewriterLogic.test.js           # node:test suite for typewriterLogic
     └── Frontend/
         ├── vercel.json                           # Vercel root redirect & /api/* proxy rewrite to Render backend
         ├── 404.html                              # Custom 404 error page for unmatched non-API routes
@@ -67,7 +69,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
         │       └── update-profile.css            # Profile page stylesheet
         ├── login/
         │   ├── login.html                        # Sign-in page with inline password visibility toggle
-        │   ├── login.js                          # Submits login, persists token/user, redirects by role
+        │   ├── login.js                          # Submits login, persists token/user, redirects by role, runs .flash typewriter loop
         │   ├── login.css                         # Shared auth styling (login & forgot-password)
         │   ├── register.html                     # Registration page with inline JS password strength meter & draft auto-save
         │   ├── register.css                      # Registration page stylesheet
@@ -200,7 +202,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 - `homepage/update profile/update-profile.html` -> `theme.js`, `toast.js`, `networkForm.js`, `update-profile.js`
 - `homepage/update profile/update-profile.js` -> `window.LostKartNet`, `window.showToast` -> `GET/PUT /api/user/profile`
 - `login/login.html` -> `theme.js`, `toast.js`, `networkForm.js`, `login.js`
-- `login/login.js` -> `window.LostKartNet`, `window.showToast` -> `POST /api/auth/login` *(mirrors `utils/authRedirect.js`)*
+- `login/login.js` -> `window.LostKartNet`, `window.showToast` -> `POST /api/auth/login` *(mirrors `utils/authRedirect.js` & `utils/typewriterLogic.js`)*
 - `login/register.html` (inline JS) -> `window.LostKartNet`, `window.showToast` -> `POST /api/auth/register`
 - `login/forgot-password.html` -> `theme.js`, `toast.js`, `networkForm.js`, `forgot-password.js`
 - `login/forgot-password.js` -> `window.LostKartNet`, `window.showToast` -> `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`
