@@ -84,7 +84,7 @@ function attachHandoverWebSocket(httpServer) {
             return;
         }
 
-        const userId = String(decoded.id || decoded._id || '');
+        const userId = String(decoded.id || decoded._id || decoded.userId || '');
         if (!userId) {
             ws.close(4001, 'Invalid session');
             return;

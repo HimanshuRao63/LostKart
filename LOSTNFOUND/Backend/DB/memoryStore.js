@@ -495,6 +495,69 @@ function createMemoryStore({ seed = true } = {}) {
                 });
         },
 
+        getUserDashboardRecords(userId) {
+            const targetId = String(userId);
+            const userHandovers = handovers.filter(
+                (h) => String(h.reporterId) === targetId || String(h.claimantId) === targetId
+            );
+            const handoverByItemId = new Map(userHandovers.map((h) => [String(h.itemId), h]));
+            const handoverByClaimId = new Map(userHandovers.map((h) => [String(h.claimId), h]));
+
+            const reportedRecords = items
+                .filter((i) => i.reportedBy && String(i.reportedBy) === targetId)
+                .map((i) => {
+                    const h = handoverByItemId.get(String(i._id));
+                    return {
+                        ...i,
+                        recordKind: 'item',
+                        handoverId: h ? String(h._id) : null,
+                        handoverStatus: h ? h.status : null
+                    };
+                });
+
+            const claimedRecords = claims
+                .filter((c) => String(c.claimantId) === targetId)
+                .map((c) => {
+                    const linkedItem = items.find((i) => String(i._id) === String(c.itemId));
+                    const h = handoverByClaimId.get(String(c._id));
+                    const claimStatus = String(c.status || 'pending').toLowerCase();
+                    let verificationStatus = 'pending';
+                    if (
+                        (h && h.status === 'completed') ||
+                        (linkedItem && String(linkedItem.verificationStatus).toLowerCase() === 'returned')
+                    ) {
+                        verificationStatus = 'returned';
+                    } else if (claimStatus === 'verified') {
+                        verificationStatus = 'claimed';
+                    } else if (claimStatus === 'rejected') {
+                        verificationStatus = 'rejected';
+                    }
+                    const pinLocked = h && Number(h.pinAttempts || 0) >= 5;
+                    return {
+                        _id: c._id,
+                        recordKind: 'claim',
+                        claimId: String(c._id),
+                        itemId: linkedItem ? String(linkedItem._id) : String(c.itemId),
+                        itemName: (linkedItem && linkedItem.itemName) || 'Claimed Item',
+                        category: (linkedItem && linkedItem.category) || 'other',
+                        status: 'claimed',
+                        verificationStatus,
+                        rejectionReason: claimStatus === 'rejected' ? c.adminNotes || '' : '',
+                        handoverId: h ? String(h._id) : null,
+                        handoverStatus: h ? h.status : null,
+                        pinCode:
+                            h && h.status === 'active' && !pinLocked && String(h.claimantId) === targetId
+                                ? h.pinDisplay || ''
+                                : null,
+                        createdAt: c.createdAt
+                    };
+                });
+
+            return [...reportedRecords, ...claimedRecords].sort(
+                (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+            );
+        },
+
         findItemById(id) {
             if (!id) return null;
             const found = items.find((i) => String(i._id) === String(id));

@@ -169,10 +169,24 @@ exports.getClaims = async (req, res) => {
             .lean();
 
         const claimIds = claims.map((c) => c._id);
-        const handovers = await Handover.find({ claimId: { $in: claimIds } })
+        let handovers = await Handover.find({ claimId: { $in: claimIds } })
             .select('_id claimId status completedAt')
             .lean();
-        const byClaimId = new Map(handovers.map((h) => [String(h.claimId), h]));
+        let byClaimId = new Map(handovers.map((h) => [String(h.claimId), h]));
+
+        // Backfill any previously verified claims that do not yet have a Handover document
+        const missingVerified = claims.filter(
+            (c) => c.status === 'verified' && !byClaimId.has(String(c._id))
+        );
+        if (missingVerified.length > 0) {
+            const { ensureHandoverDocumentForVerifiedClaim } = require('./handovercontroller');
+            for (const c of missingVerified) {
+                const created = await ensureHandoverDocumentForVerifiedClaim(c).catch(() => null);
+                if (created) {
+                    byClaimId.set(String(c._id), created);
+                }
+            }
+        }
 
         const enriched = claims.map((claim) => {
             const h = byClaimId.get(String(claim._id));

@@ -255,4 +255,48 @@ document.addEventListener("DOMContentLoaded", function () {
             }
         });
     });
+
+    // 9. Central Hero Logo 360° Theme-Color Border Animation
+    //    - Desktop: hover-only via CSS (@media hover: hover)
+    //    - Mobile tap / keyboard activation & page load/reload: timed animation (limited duration)
+    const heroLogoBtn = document.getElementById("heroLogoBtn");
+    const LOGO_ANIM_DURATION_MS = 2300;
+    let logoAnimTimer = null;
+
+    function triggerTimedLogoAnimation(durationMs = LOGO_ANIM_DURATION_MS) {
+        if (!heroLogoBtn || prefersReducedMotion) return;
+        if (logoAnimTimer) {
+            clearTimeout(logoAnimTimer);
+            logoAnimTimer = null;
+        }
+        heroLogoBtn.classList.remove("is-border-animating");
+        // Force reflow so tapping again cleanly restarts the 360° sweep
+        void heroLogoBtn.offsetWidth;
+        heroLogoBtn.classList.add("is-border-animating");
+        heroLogoBtn.setAttribute("data-logo-animating", "true");
+
+        logoAnimTimer = setTimeout(() => {
+            heroLogoBtn.classList.remove("is-border-animating");
+            heroLogoBtn.setAttribute("data-logo-animating", "false");
+            logoAnimTimer = null;
+        }, durationMs);
+    }
+
+    if (heroLogoBtn) {
+        // Trigger briefly on page load / reload for a limited time only
+        triggerTimedLogoAnimation(LOGO_ANIM_DURATION_MS);
+
+        // Mobile click/tap (or keyboard Enter/Space) triggers the timed border spin
+        heroLogoBtn.addEventListener("click", () => {
+            triggerTimedLogoAnimation(LOGO_ANIM_DURATION_MS);
+        });
+
+        heroLogoBtn.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                triggerTimedLogoAnimation(LOGO_ANIM_DURATION_MS);
+            }
+        });
+    }
 });
+

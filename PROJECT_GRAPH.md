@@ -51,6 +51,8 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
     │       ├── typewriterLogic.test.js           # node:test suite for typewriterLogic
     │       ├── handoverLogic.js                  # Pure 6-digit PIN hash/verify, participant auth, contact projection & chat helpers
     │       ├── handoverLogic.test.js             # node:test suite for handoverLogic
+    │       ├── featureLogic.js                   # Pure pull-to-refresh math, inventory search/sort & rejection reason helpers
+    │       ├── featureLogic.test.js              # node:test suite for featureLogic
     │       ├── handoverEmail.js                  # Resend REST email dispatcher for verified handovers with graceful fallback
     │       └── handoverHub.js                    # Authenticated WebSocket server (/ws/handovers) for live handover sync
     └── Frontend/
@@ -62,7 +64,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
         │   ├── authGuard.js                      # Pre-paint JWT verifier (/api/auth/verify), bfcache guard & global logout
         │   ├── privacy-policy.html               # Static privacy policy page
         │   ├── js/
-        │   │   ├── theme.js                      # Light/dark theme manager & global page loader (window.LostKartLoader)
+        │   │   ├── theme.js                      # Light/dark theme manager, global page loader (window.LostKartLoader) & all-page pull-to-refresh
         │   │   ├── toast.js                      # Global toast notifications (window.showToast)
         │   │   └── networkForm.js                # Weak-network toolkit (window.LostKartNet: compression, drafts, retry, outbox, cache)
         │   ├── css/                              # style.css, home.css, howitworks.css, about.css, theme-utils.css
@@ -137,7 +139,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 | `PUT /api/user/profile` | `verifyToken` | `server.js` (inline profile update: email, mobile/phone, name, rollno/rollNo) |
 | `GET /api/user/reports` | `verifyToken` | `server.js` (inline current user's reported items) |
 | `GET /api/items` | — | `controllers/itemcontroller.js#getItems` (approved & visible items only; hides `secretIdentifier`) |
-| `GET /api/items/my-reports` | `verifyToken` | `Routes/itemRoutes.js` (inline current user's reported items) |
+| `GET /api/items/my-reports` | `verifyToken` | `Routes/itemRoutes.js` (returns user's reported Lost/Found items + submitted Claimed items with active handover/PIN metadata; backfills missing handovers) |
 | `POST /api/items/found` | `verifyToken`, `uploadItem.single('image')` | `controllers/itemcontroller.js#reportFoundItem` |
 | `POST /api/items/lost` | `verifyToken`, `uploadItem.single('image')` | `controllers/itemcontroller.js#reportLostItem` |
 | `POST /api/items/:id/claim` | `verifyToken`, `uploadClaimProof.single('proofImage')` | `controllers/itemcontroller.js#claimItem` |
@@ -158,7 +160,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 | `POST /api/handovers/:id/verify-pin` | `verifyToken` | `controllers/handovercontroller.js#verifyPin` (reporter-only; marks item `returned`) |
 | `WS /ws/handovers?token=<jwt>` | JWT Handshake | `utils/handoverHub.js` (real-time handover & chat events) |
 
-> **API Base URL Note:** `login/login.js` and `Inventory/inventory.js` (`GET /api/items`) currently target `https://lostkart.onrender.com`; all other frontend calls use relative `/api/...` paths.
+> **API Base URL Note:** All frontend pages (including `login/login.js` and `Inventory/inventory.js`) use relative `/api/...` paths so requests always target the active backend or Vercel proxy.
 
 ---
 

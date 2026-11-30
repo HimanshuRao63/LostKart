@@ -62,9 +62,36 @@
                 Other</button>
         </nav>
 
-        <div class="sort-bar">
-            <span>Sort by Date</span>
-            <button type="button" class="sort-btn" id="sortToggleBtn" aria-label="Toggle date sort order"><i class="fa-solid fa-arrow-down-short-wide"></i></button>
+        <div class="inventory-toolbar">
+            <div class="inventory-search-box" role="search">
+                <i class="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+                <input
+                    type="search"
+                    id="inventorySearchInput"
+                    aria-label="Search inventory items"
+                    placeholder="Search items by name, location, color, or lost/found..."
+                    autocomplete="off"
+                >
+                <button
+                    type="button"
+                    id="inventorySearchClearBtn"
+                    class="search-clear-btn"
+                    aria-label="Clear search query"
+                    hidden
+                >
+                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                </button>
+            </div>
+
+            <div class="toolbar-meta-actions">
+                <span class="inventory-result-count" id="inventoryResultCount" aria-live="polite"></span>
+                <div class="sort-bar">
+                    <span>Sort by Date</span>
+                    <button type="button" class="sort-btn" id="sortToggleBtn" title="Newest first" aria-label="Toggle date sort order">
+                        <i class="fa-solid fa-arrow-down-short-wide"></i>
+                    </button>
+                </div>
+            </div>
         </div>
 
         <main class="items-container" id="itemsContainer"></main>

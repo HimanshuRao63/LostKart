@@ -152,9 +152,248 @@
         hideLoader(true);
     });
 
+    // =========================================================
+    // GLOBAL PULL-TO-REFRESH (ALL PAGES, IN-PLACE RELOAD)
+    // =========================================================
+    function initGlobalPullToRefresh() {
+        if (window.__lkPullToRefreshBound || !document.body) return;
+        window.__lkPullToRefreshBound = true;
+
+        let pullIndicator = document.getElementById("lkPullRefreshIndicator");
+        if (!pullIndicator) {
+            pullIndicator = document.createElement("div");
+            pullIndicator.id = "lkPullRefreshIndicator";
+            pullIndicator.className = "lk-pull-refresh";
+            pullIndicator.setAttribute("role", "status");
+            pullIndicator.setAttribute("aria-live", "polite");
+            pullIndicator.setAttribute("aria-hidden", "true");
+            pullIndicator.innerHTML =
+                '<span class="lk-pull-refresh-pill">' +
+                '<i id="lkPullRefreshIcon" class="fa-solid fa-rotate-right" aria-hidden="true"></i>' +
+                '<span id="lkPullRefreshText">Pull down to refresh</span>' +
+                "</span>";
+            document.body.prepend(pullIndicator);
+        }
+
+        const pullIcon = pullIndicator.querySelector("#lkPullRefreshIcon");
+        const pullText = pullIndicator.querySelector("#lkPullRefreshText");
+        if (!pullIcon || !pullText) return;
+
+        const PULL_DEADZONE = 28;
+        const PULL_DAMPING = 0.45;
+        const PULL_THRESHOLD = 105;
+        const MAX_PULL = 148;
+        const WHEEL_DEADZONE = 110;
+        const WHEEL_THRESHOLD = 520;
+        const MIN_TOP_REST_MS = 450;
+
+        let touchStartY = null;
+        let touchStartX = null;
+        let currentPull = 0;
+        let isRefreshing = false;
+        let wheelOverscroll = 0;
+        let wheelResetTimer = null;
+        let lastScrolledDownAt = (window.scrollY || document.documentElement.scrollTop || 0) > 2 ? Date.now() : 0;
+
+        const getScrollTop = () => window.scrollY || document.documentElement.scrollTop || 0;
+
+        window.addEventListener(
+            "scroll",
+            () => {
+                if (getScrollTop() > 2) {
+                    lastScrolledDownAt = Date.now();
+                    if (wheelOverscroll > 0) {
+                        wheelOverscroll = 0;
+                        if (!isRefreshing) updatePullUI(0, false);
+                    }
+                }
+            },
+            { passive: true }
+        );
+
+        const hasOpenOverlay = () =>
+            Boolean(
+                document.querySelector(
+                    '.offcanvas.show, .modal.show, .modal-overlay.show, .modal-overlay.active, .action-modal-overlay.active, .lightbox-overlay.active, [role="dialog"][aria-modal="true"]:not([hidden])'
+                )
+            );
+
+        const isInsideInteractiveOrScrollable = (target) => {
+            if (!target || !(target instanceof Element)) return false;
+            if (target.closest("input, textarea, select, [contenteditable='true']")) return true;
+
+            let el = target;
+            while (el && el !== document.body && el !== document.documentElement) {
+                if (el.scrollTop > 0) return true;
+                const style = window.getComputedStyle(el);
+                const overflowY = style && style.overflowY;
+                if (
+                    (overflowY === "auto" || overflowY === "scroll") &&
+                    el.scrollHeight > el.clientHeight + 4
+                ) {
+                    return true;
+                }
+                el = el.parentElement;
+            }
+            return false;
+        };
+
+        const updatePullUI = (progress, ready, customLabel) => {
+            if (progress <= 0.04) {
+                pullIndicator.classList.remove("visible", "ready");
+                pullIndicator.setAttribute("aria-hidden", "true");
+                pullIndicator.style.transform = "translateY(-18px)";
+                pullIcon.style.transform = "rotate(0deg)";
+                return;
+            }
+            const clamped = Math.min(1, progress);
+            const translateY = Math.min(26, Math.round(clamped * 18));
+            pullIndicator.classList.add("visible");
+            pullIndicator.classList.toggle("ready", Boolean(ready));
+            pullIndicator.setAttribute("aria-hidden", "false");
+            pullIndicator.style.transform = `translateY(${translateY}px)`;
+            pullIcon.style.transform = `rotate(${Math.round(clamped * 360)}deg)`;
+            pullText.textContent = customLabel || (ready ? "Release to refresh" : "Pull down to refresh");
+        };
+
+        const executePageRefresh = () => {
+            if (isRefreshing) return;
+            isRefreshing = true;
+            pullIndicator.classList.add("visible", "refreshing");
+            pullIndicator.classList.remove("ready");
+            pullIndicator.setAttribute("aria-hidden", "false");
+            pullIndicator.style.transform = "translateY(10px)";
+            pullIcon.style.transform = "";
+            pullText.textContent = "Refreshing page...";
+            setTimeout(() => {
+                // Reload the exact current page (preserving path, query string & hash)
+                window.location.reload();
+            }, 240);
+        };
+
+        // Touch pull-to-refresh (mobile & touchscreens)
+        window.addEventListener(
+            "touchstart",
+            (e) => {
+                if (isRefreshing || hasOpenOverlay() || e.touches.length !== 1) return;
+                if (getScrollTop() <= 0 && !isInsideInteractiveOrScrollable(e.target)) {
+                    touchStartY = e.touches[0].clientY;
+                    touchStartX = e.touches[0].clientX;
+                    currentPull = 0;
+                } else {
+                    touchStartY = null;
+                    touchStartX = null;
+                }
+            },
+            { passive: true }
+        );
+
+        window.addEventListener(
+            "touchmove",
+            (e) => {
+                if (touchStartY === null || isRefreshing || hasOpenOverlay()) return;
+                if (getScrollTop() > 0) {
+                    touchStartY = null;
+                    touchStartX = null;
+                    currentPull = 0;
+                    updatePullUI(0, false);
+                    return;
+                }
+
+                const deltaY = e.touches[0].clientY - touchStartY;
+                const deltaX = Math.abs(e.touches[0].clientX - (touchStartX || 0));
+
+                // Cancel if user is swiping horizontally/diagonally or scrolling upward
+                if (deltaY <= PULL_DEADZONE || (deltaX > 12 && deltaY < deltaX * 1.5)) {
+                    currentPull = 0;
+                    updatePullUI(0, false);
+                    return;
+                }
+
+                const effectiveDelta = deltaY - PULL_DEADZONE;
+                const damped = Math.min(MAX_PULL, Math.round(effectiveDelta * PULL_DAMPING));
+                currentPull = damped;
+
+                if (damped > 6 && e.cancelable) {
+                    e.preventDefault();
+                }
+
+                const progress = Math.min(1, damped / PULL_THRESHOLD);
+                updatePullUI(progress, damped >= PULL_THRESHOLD);
+            },
+            { passive: false }
+        );
+
+        const finishTouchPull = () => {
+            if (touchStartY === null || isRefreshing) return;
+            const shouldRefresh = currentPull >= PULL_THRESHOLD;
+            touchStartY = null;
+            touchStartX = null;
+            currentPull = 0;
+            if (shouldRefresh) {
+                executePageRefresh();
+            } else {
+                updatePullUI(0, false);
+            }
+        };
+
+        window.addEventListener("touchend", finishTouchPull, { passive: true });
+        window.addEventListener("touchcancel", finishTouchPull, { passive: true });
+
+        // Desktop top-overscroll wheel refresh (requires resting at top & deliberate sustained pull)
+        window.addEventListener(
+            "wheel",
+            (e) => {
+                if (isRefreshing || hasOpenOverlay()) return;
+                if (isInsideInteractiveOrScrollable(e.target)) return;
+
+                const scrollTop = getScrollTop();
+                const msSinceScrolled = Date.now() - lastScrolledDownAt;
+
+                if (scrollTop <= 0 && e.deltaY < 0 && Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+                    // Ignore upward scroll momentum that just arrived at the top of the page
+                    if (msSinceScrolled < MIN_TOP_REST_MS) return;
+
+                    // Clamp per-event burst so a single high-speed trackpad flick can't jump straight to threshold
+                    const step = Math.min(90, Math.abs(e.deltaY));
+                    wheelOverscroll = Math.min(WHEEL_THRESHOLD + 80, wheelOverscroll + step);
+
+                    if (wheelOverscroll <= WHEEL_DEADZONE) {
+                        if (wheelResetTimer) clearTimeout(wheelResetTimer);
+                        wheelResetTimer = setTimeout(() => {
+                            wheelOverscroll = 0;
+                        }, 300);
+                        return;
+                    }
+
+                    const effective = wheelOverscroll - WHEEL_DEADZONE;
+                    const progress = Math.min(1, effective / (WHEEL_THRESHOLD - WHEEL_DEADZONE));
+                    const ready = wheelOverscroll >= WHEEL_THRESHOLD;
+                    updatePullUI(progress, ready, ready ? "Refreshing page..." : "Keep pulling to refresh");
+
+                    if (wheelResetTimer) clearTimeout(wheelResetTimer);
+                    if (ready) {
+                        wheelOverscroll = 0;
+                        executePageRefresh();
+                    } else {
+                        wheelResetTimer = setTimeout(() => {
+                            wheelOverscroll = 0;
+                            if (!isRefreshing) updatePullUI(0, false);
+                        }, 320);
+                    }
+                } else if (wheelOverscroll > 0) {
+                    wheelOverscroll = 0;
+                    updatePullUI(0, false);
+                }
+            },
+            { passive: true }
+        );
+    }
+
     document.addEventListener("DOMContentLoaded", () => {
         mountLoader();
         updateIcon(localStorage.getItem(STORAGE_KEY) || "light");
+        initGlobalPullToRefresh();
         requestAnimationFrame(() => hideLoader(false));
 
         // Show subtle transition loader when navigating to another internal page

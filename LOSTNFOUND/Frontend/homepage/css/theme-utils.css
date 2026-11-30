@@ -1438,3 +1438,79 @@ body::after {
     transform: translate(-50%, 0);
 }
 
+/* ---------- GLOBAL PULL-TO-REFRESH INDICATOR (ALL PAGES) ---------- */
+@keyframes lkPullSpin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.lk-pull-refresh {
+    position: fixed;
+    top: 18px;
+    left: 0;
+    right: 0;
+    z-index: 1080;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-18px);
+    transition: opacity 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body.has-fixed-navbar .lk-pull-refresh,
+body:has(.top-navbar) .lk-pull-refresh,
+body:has(.navbar) .lk-pull-refresh {
+    top: 86px;
+}
+
+.lk-pull-refresh.visible {
+    opacity: 1;
+}
+
+.lk-pull-refresh-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #001f3f;
+    border: 1.5px solid rgba(0, 31, 63, 0.16);
+    box-shadow: 0 8px 22px rgba(0, 31, 63, 0.14);
+    font-size: 0.84rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+}
+
+.lk-pull-refresh.ready .lk-pull-refresh-pill {
+    background: #001f3f;
+    color: #ffcc00;
+    border-color: #ffcc00;
+}
+
+.lk-pull-refresh.refreshing .lk-pull-refresh-pill {
+    background: #001f3f;
+    color: #ffffff;
+    border-color: #ffcc00;
+}
+
+.lk-pull-refresh.refreshing #lkPullRefreshIcon {
+    color: #ffcc00;
+    animation: lkPullSpin 0.8s linear infinite;
+}
+
+[data-theme="dark"] .lk-pull-refresh-pill {
+    background: #1e293b;
+    color: #f8fafc;
+    border-color: rgba(255, 204, 0, 0.35);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="dark"] .lk-pull-refresh.ready .lk-pull-refresh-pill,
+[data-theme="dark"] .lk-pull-refresh.refreshing .lk-pull-refresh-pill {
+    background: #0f172a;
+    color: #ffcc00;
+    border-color: #ffcc00;
+}

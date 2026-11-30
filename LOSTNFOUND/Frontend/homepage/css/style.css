@@ -142,30 +142,139 @@ body {
 .theme-toggle { margin-left: 0 !important; }
 .top-menu-toggle { margin-left: 0 !important; }
 
-/* ================= FIXED HERO LOGO ================= */
-.hero-logo-container {
-    width: 148px; height: 148px; margin: 12px auto 20px;
-    border-radius: 50%; overflow: hidden; background: #ffffff;
-    border: 3px solid #ffcc00; box-shadow: 0 8px 24px rgba(255, 204, 0, 0.32), 0 4px 12px rgba(0, 31, 63, 0.12);
-    display: flex; justify-content: center; align-items: center;
-    padding: 10px;
-    animation: none !important;
-    transform: none !important;
+/* ================= CENTRAL HERO LOGO (360° THEME BORDER RING) ================= */
+@keyframes lkLogoBorderSpin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
 }
-.hero-logo-container:hover { transform: none !important; }
-.hero-logo-container img { width: 100%; height: 100%; object-fit: contain; border-radius: 50%; }
+
+.hero-logo-container {
+    position: relative;
+    width: 152px;
+    height: 152px;
+    margin: 12px auto 20px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: #ffcc00;
+    padding: 5px;
+    box-shadow: 0 8px 24px rgba(255, 204, 0, 0.3), 0 4px 12px rgba(0, 31, 63, 0.14);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    cursor: pointer;
+    isolation: isolate;
+    -webkit-tap-highlight-color: transparent;
+    transition: box-shadow 0.25s ease;
+}
+
+.hero-logo-container::before {
+    content: "";
+    position: absolute;
+    inset: -38%;
+    z-index: 0;
+    border-radius: 50%;
+    background: conic-gradient(
+        from 0deg,
+        #ffcc00 0deg,
+        #001f3f 85deg,
+        #185b9e 160deg,
+        #ffcc00 235deg,
+        #001f3f 310deg,
+        #ffcc00 360deg
+    );
+    opacity: 0;
+    animation: none;
+    transition: opacity 0.22s ease;
+    pointer-events: none;
+}
+
+[data-theme="dark"] .hero-logo-container::before {
+    background: conic-gradient(
+        from 0deg,
+        #ffcc00 0deg,
+        #38bdf8 90deg,
+        #0f172a 175deg,
+        #ffcc00 250deg,
+        #60a5fa 320deg,
+        #ffcc00 360deg
+    );
+}
+
+.hero-logo-inner {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: #ffffff;
+    padding: 9px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+}
+
+.hero-logo-container img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: 50%;
+    user-select: none;
+    pointer-events: none;
+}
+
+/* Desktop hover-only activation */
+@media (hover: hover) and (pointer: fine) {
+    .hero-logo-container:hover::before {
+        opacity: 1;
+        animation: lkLogoBorderSpin 1.15s linear infinite;
+    }
+
+    .hero-logo-container:hover {
+        box-shadow: 0 10px 28px rgba(255, 204, 0, 0.42), 0 4px 16px rgba(0, 31, 63, 0.2);
+    }
+}
+
+/* Timed activation (mobile tap or page reload — limited duration controlled in JS) */
+.hero-logo-container.is-border-animating::before {
+    opacity: 1;
+    animation: lkLogoBorderSpin 1.15s linear infinite;
+}
+
+.hero-logo-container.is-border-animating {
+    box-shadow: 0 10px 28px rgba(255, 204, 0, 0.44), 0 4px 16px rgba(0, 31, 63, 0.22);
+}
+
+.hero-logo-container:focus-visible {
+    outline: 3px solid #185b9e;
+    outline-offset: 4px;
+}
 
 @media (max-width: 600px) {
     .hero-logo-container {
-        width: 96px;
-        height: 96px;
+        width: 100px;
+        height: 100px;
         margin: 6px auto 14px;
-        padding: 7px;
-        border-width: 2.5px;
+        padding: 4px;
         box-shadow: 0 6px 16px rgba(255, 204, 0, 0.24), 0 3px 10px rgba(0, 31, 63, 0.12);
+    }
+    .hero-logo-inner {
+        padding: 6px;
     }
     [data-theme="dark"] .hero-logo-container {
         box-shadow: 0 0 16px rgba(255, 204, 0, 0.28) !important;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hero-logo-container::before,
+    .hero-logo-container:hover::before,
+    .hero-logo-container.is-border-animating::before {
+        animation: none !important;
     }
 }
 

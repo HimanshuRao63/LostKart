@@ -20,7 +20,8 @@
         ws: null,
         wsRetryAttempt: 0,
         wsReconnectTimer: null,
-        wsDestroyed: false
+        wsDestroyed: false,
+        lastLocallyCompletedId: null
     };
 
     function getToken() {
@@ -842,6 +843,13 @@
             }
 
             if (pinInput) pinInput.value = '';
+            const completedId = String(state.selectedId);
+            state.lastLocallyCompletedId = completedId;
+            setTimeout(() => {
+                if (state.lastLocallyCompletedId === completedId) {
+                    state.lastLocallyCompletedId = null;
+                }
+            }, 5000);
             if (data.handover) {
                 state.selectedDetail = data.handover;
                 upsertSummaryFromDetail(data.handover);
@@ -898,8 +906,13 @@
 
         if (eventType === 'handover:created') {
             notify(`Verified handover unlocked for "${(incoming.item && incoming.item.itemName) || 'item'}"!`, 'success');
+            if (typeof window.refreshDashboardReports === 'function') {
+                window.refreshDashboardReports();
+            }
         } else if (eventType === 'handover:completed') {
-            notify(`Handover completed for "${(incoming.item && incoming.item.itemName) || 'item'}"!`, 'success');
+            if (state.lastLocallyCompletedId !== String(incoming._id)) {
+                notify(`Handover completed for "${(incoming.item && incoming.item.itemName) || 'item'}"!`, 'success');
+            }
             if (typeof window.refreshDashboardReports === 'function') {
                 window.refreshDashboardReports();
             }
@@ -1106,6 +1119,23 @@
         loadHandoversList(false);
         connectWebSocket();
     }
+
+    window.openHandoverById = async function (handoverId) {
+        if (!handoverId) {
+            switchDashboardTab('handovers');
+            return;
+        }
+        switchDashboardTab('handovers');
+        const exists = state.handovers.some((h) => String(h._id) === String(handoverId));
+        if (!exists) {
+            await loadHandoversList(false);
+        }
+        selectHandover(handoverId);
+        const panel = document.getElementById('handoversPanel');
+        if (panel && typeof panel.scrollIntoView === 'function') {
+            panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    };
 
     document.addEventListener('DOMContentLoaded', initHandovers);
 })();
