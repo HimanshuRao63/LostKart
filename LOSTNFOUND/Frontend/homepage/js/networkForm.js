@@ -10,7 +10,7 @@
     const DRAFT_PREFIX = "lk_form_draft_v1_";
     const CACHE_PREFIX = "lk_api_cache_v1_";
     const MAX_QUEUE_ITEMS = 8;
-    const RETRYABLE_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
+    const RETRYABLE_STATUSES = new Set([408, 425, 500, 502, 503, 504]);
     
 
     function isRetryableStatus(status) {
