@@ -165,24 +165,27 @@ document.addEventListener('DOMContentLoaded', () => {
             loginBtn.disabled = true;
 
             try {
+                const API_BASE =
+                    window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+                        ? ''
+                        : 'https://lostkart.onrender.com';
+                const loginUrl = `${API_BASE}/api/auth/login`;
+
                 const net = window.LostKartNet;
                 const fetcher = net
                     ? net.resilientFetch(
-                        '/api/auth/login',
+                        loginUrl,
                         {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ email, password })
                         },
                         {
-                            retries: 2,
-                            timeoutMs: 10000,
-                            onRetry: (attempt, total) => {
-                                loginBtn.textContent = `Retrying (${attempt + 1}/${total})...`;
-                            }
+                            retries: 0,
+                            timeoutMs: 15000
                         }
                     )
-                    : fetch('/api/auth/login', {
+                    : fetch(loginUrl, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ email, password })
