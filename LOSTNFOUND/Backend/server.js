@@ -120,30 +120,48 @@ const allowedOrigins = [
     'https://lostkart.in', 'https://www.lostkart.in'
 ];
 
-app.use(cors({
-    origin: function (origin, callback) {
-        // Allow requests with no origin (file://, curl, mobile apps)
-        if (!origin) return callback(null, true);
+const corsOptionsDelegate = (req, callback) => {
+    const origin = req.headers.origin;
+    const host = req.headers.host;
 
-        // 1. Check if it's in the allowed list (localhost, render)
-        if (allowedOrigins.indexOf(origin) !== -1) {
-            return callback(null, true);
+    const baseOptions = {
+        credentials: true,
+        methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'Authorization']
+    };
+
+    // Allow requests with no origin (file://, curl, mobile apps)
+    if (!origin) return callback(null, { ...baseOptions, origin: true });
+
+    // Always allow same-origin requests regardless of host/port/domain
+    try {
+        const parsed = new URL(origin);
+        if (host && parsed.host === host) {
+            return callback(null, { ...baseOptions, origin: true });
         }
-
-        // 2. Allow Vercel and AI Studio preview deployments
-        if (origin.endsWith('.vercel.app') || origin.endsWith('.run.app')) {
-            return callback(null, true);
+        if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+            return callback(null, { ...baseOptions, origin: true });
         }
+    } catch (_) {
+        // Fall through to allowlist checks
+    }
 
-        console.warn('CORS blocked origin:', origin);
-        callback(new Error('Not allowed by CORS'));
-    },
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'], // Explicitly allow methods
-    allowedHeaders: ['Content-Type', 'Authorization'] // Explicitly allow headers
-}));// Allows frontend to talk to backend
+    if (
+        allowedOrigins.indexOf(origin) !== -1 ||
+        origin.endsWith('.vercel.app') ||
+        origin.endsWith('.run.app') ||
+        origin.endsWith('.googleusercontent.com')
+    ) {
+        return callback(null, { ...baseOptions, origin: true });
+    }
+
+    console.warn('CORS blocked origin:', origin);
+    callback(new Error('Not allowed by CORS'));
+};
+
+app.use(cors(corsOptionsDelegate));
 // Handle preflight requests for all routes
-app.options('/*splat', cors());
+app.options('/*splat', cors(corsOptionsDelegate));
 app.use(express.json({ limit: '5mb' })); // Allows server to read JSON
 app.use(express.urlencoded({ extended: true, limit: '5mb' })); // Allows server to read FormData (images)
 

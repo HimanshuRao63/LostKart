@@ -65,18 +65,33 @@ async function loadReports() {
         const rawData = await response.json();
         const itemsArray = Array.isArray(rawData) ? rawData : (rawData.items || rawData.data || []);
 
-        // Safely map database fields (handling verificationStatus from adminRoutes)
+        // Safely map database fields (handling reported items & user-submitted claims)
         reports = itemsArray.map(item => {
-            const rawStatus = String(item.verificationStatus || item.status || "Pending").toLowerCase();
+            const isClaimRecord =
+                String(item.recordKind || "").toLowerCase() === "claim" ||
+                String(item.status || "").toLowerCase() === "claimed";
+
+            const rawStatus = String(
+                item.verificationStatus || item.claimStatus || item.status || "pending"
+            ).toLowerCase();
 
             let displayStatus = "Pending";
             if (rawStatus === "approved") displayStatus = "Approved";
             else if (rawStatus === "rejected") displayStatus = "Rejected";
             else if (rawStatus === "returned") displayStatus = "Returned";
-            else if (rawStatus === "resolved" || rawStatus === "claimed") displayStatus = "Resolved";
+            else if (rawStatus === "claimed" || rawStatus === "verified" || rawStatus === "resolved") {
+                displayStatus = "Claimed";
+            }
 
-            const rawType = String(item.status || item.type || "found");
-            const displayType = rawType.charAt(0).toUpperCase() + rawType.slice(1).toLowerCase();
+            const rawType = isClaimRecord
+                ? "claimed"
+                : String(item.status || item.type || "found").toLowerCase();
+            const displayType =
+                rawType === "claimed"
+                    ? "Claimed"
+                    : rawType === "lost"
+                      ? "Lost"
+                      : "Found";
 
             const rawDate = item.createdAt || item.date || item.dateLost || item.dateFound;
             const formattedDate = rawDate
@@ -86,12 +101,25 @@ async function loadReports() {
             const rawCat = String(item.category || "Other");
             const displayCategory = rawCat.toLowerCase() === "stationary" ? "Stationery" : rawCat;
 
+            const rawReason = String(
+                item.rejectionReason || item.rejection_reason || item.adminNotes || ""
+            ).trim();
+            const rejectionReason =
+                displayStatus === "Rejected"
+                    ? rawReason || "No specific reason provided by admin."
+                    : "";
+
             return {
+                recordKind: isClaimRecord ? "claim" : "report",
                 name: String(item.itemName || item.title || item.name || "Unnamed Item"),
                 category: displayCategory,
                 type: displayType,
                 date: formattedDate,
-                status: displayStatus
+                status: displayStatus,
+                rejectionReason,
+                handoverId: item.handoverId ? String(item.handoverId) : "",
+                handoverStatus: item.handoverStatus ? String(item.handoverStatus) : "",
+                pinCode: /^\d{6}$/.test(String(item.pinCode || "")) ? String(item.pinCode) : ""
             };
         });
 
@@ -150,9 +178,15 @@ function updateSummaryCards(data) {
         resolvedCountEl,
         data.filter(r => {
             const st = r.status.toLowerCase();
-            return st === "resolved" || st === "returned";
+            return st === "claimed" || st === "resolved" || st === "returned";
         }).length
     );
+}
+
+function formatPinSpacing(code) {
+    if (!/^\d{6}$/.test(String(code || ""))) return "";
+    const s = String(code);
+    return `${s.slice(0, 3)} ${s.slice(3)}`;
 }
 
 /**
@@ -167,7 +201,7 @@ function renderTable(dataToDisplay) {
     <div class="empty-state">
         <i class="fa-solid fa-inbox"></i>
         <h4>No reports found</h4>
-        <p>Try changing the filter, or report a new item.</p>
+        <p>Try changing the filter, or report or claim an item.</p>
     </div>
 `;
         return;
@@ -178,15 +212,55 @@ function renderTable(dataToDisplay) {
     dataToDisplay.forEach(item => {
         const tr = document.createElement("tr");
 
-        const typeClass = item.type.toLowerCase() === "lost" ? "lost" : "found";
+        const lowerType = item.type.toLowerCase();
+        const typeClass = lowerType === "lost" ? "lost" : lowerType === "claimed" ? "claimed" : "found";
         const statusClass = item.status.toLowerCase();
+
+        const rejectionHtml =
+            statusClass === "rejected"
+                ? `<div class="rejection-reason-note" role="note">
+                       <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                       <span><strong>Reason:</strong> ${escapeHtml(item.rejectionReason || "No specific reason provided by admin.")}</span>
+                   </div>`
+                : "";
+
+        let handoverActionHtml = "";
+        if (item.handoverId && item.handoverStatus === "active") {
+            const pinBadgeHtml = item.pinCode
+                ? `<span class="row-pin-chip tabular-num" title="Share this 6-digit PIN with the reporter at pickup">
+                       <i class="fa-solid fa-key" aria-hidden="true"></i>
+                       PIN: <strong>${escapeHtml(formatPinSpacing(item.pinCode))}</strong>
+                   </span>`
+                : "";
+            const btnLabel = item.pinCode ? "Open Chat & PIN" : "Open Handover Chat";
+            handoverActionHtml = `
+                <div class="row-handover-actions">
+                    ${pinBadgeHtml}
+                    <button type="button" class="row-handover-btn" data-open-handover="${escapeHtml(item.handoverId)}">
+                        <i class="fa-solid fa-comments" aria-hidden="true"></i>
+                        <span>${btnLabel}</span>
+                    </button>
+                </div>`;
+        } else if (item.handoverId && item.handoverStatus === "completed") {
+            handoverActionHtml = `
+                <div class="row-handover-actions">
+                    <button type="button" class="row-handover-btn is-completed" data-open-handover="${escapeHtml(item.handoverId)}">
+                        <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+                        <span>View Handover</span>
+                    </button>
+                </div>`;
+        }
 
         tr.innerHTML = `
             <td>${escapeHtml(item.name)}</td>
             <td>${escapeHtml(item.category)}</td>
             <td><span class="type ${typeClass}">${escapeHtml(item.type)}</span></td>
             <td>${escapeHtml(item.date)}</td>
-            <td><span class="status ${statusClass}">${escapeHtml(item.status)}</span></td>
+            <td class="status-cell">
+                <span class="status ${statusClass}">${escapeHtml(item.status)}</span>
+                ${handoverActionHtml}
+                ${rejectionHtml}
+            </td>
         `;
 
         reportTable.appendChild(tr);
@@ -203,11 +277,17 @@ function handleFilter() {
     const filtered = reports.filter(item => {
         const matchesSearch =
             item.name.toLowerCase().includes(searchTerm) ||
-            item.category.toLowerCase().includes(searchTerm);
+            item.category.toLowerCase().includes(searchTerm) ||
+            item.type.toLowerCase().includes(searchTerm) ||
+            item.status.toLowerCase().includes(searchTerm) ||
+            String(item.rejectionReason || "").toLowerCase().includes(searchTerm);
 
+        const st = item.status.toLowerCase();
         const matchesStatus =
             selectedStatus === "all" ||
-            item.status.toLowerCase() === selectedStatus;
+            st === selectedStatus ||
+            ((selectedStatus === "claimed" || selectedStatus === "resolved") &&
+                (st === "claimed" || st === "resolved"));
 
         return matchesSearch && matchesStatus;
     });
@@ -227,6 +307,17 @@ function escapeHtml(text) {
 // Event Listeners
 searchInput.addEventListener("input", handleFilter);
 statusFilter.addEventListener("change", handleFilter);
+
+if (reportTable) {
+    reportTable.addEventListener("click", (event) => {
+        const btn = event.target.closest("[data-open-handover]");
+        if (!btn) return;
+        const handoverId = btn.getAttribute("data-open-handover");
+        if (handoverId && typeof window.openHandoverById === "function") {
+            window.openHandoverById(handoverId);
+        }
+    });
+}
 
 // Initialize on page load
 document.addEventListener("DOMContentLoaded", loadReports);

@@ -1,4 +1,4 @@
-const API_BASE_URL = 'https://lostkart.onrender.com';
+// Use relative /api path so auth always targets the active backend (and Vercel /api proxy)
 
 function decodeJwtPayloadSafe(token) {
     if (typeof token !== 'string' || !token.includes('.')) return null;
@@ -168,7 +168,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const net = window.LostKartNet;
                 const fetcher = net
                     ? net.resilientFetch(
-                        `${API_BASE_URL}/api/auth/login`,
+                        '/api/auth/login',
                         {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
@@ -182,7 +182,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             }
                         }
                     )
-                    : fetch(`${API_BASE_URL}/api/auth/login`, {
+                    : fetch('/api/auth/login', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ email, password })

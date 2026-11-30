@@ -212,6 +212,10 @@ tr:hover {
     color: #198754;
 }
 
+.claimed {
+    color: #1d4ed8;
+}
+
 /* Status Labels */
 .status {
     padding: 6px 11px;
@@ -236,7 +240,8 @@ tr:hover {
     color: #842029;
 }
 
-.resolved {
+.resolved,
+.status.claimed {
     background: #cfe2ff;
     color: #084298;
 }
@@ -244,6 +249,101 @@ tr:hover {
 .returned {
     background: #d1fae5;
     color: #065f46;
+}
+
+.status-cell {
+    vertical-align: top;
+    max-width: 310px;
+}
+
+.row-handover-actions {
+    margin-top: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.row-pin-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 7px;
+    background: #fef9c3;
+    border: 1px solid rgba(161, 98, 7, 0.28);
+    color: #713f12;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+}
+
+.row-pin-chip strong {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+    letter-spacing: 0.08em;
+    color: #001f3f;
+}
+
+.row-handover-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border: none;
+    border-radius: 7px;
+    background: #001f3f;
+    color: #ffcc00;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.16s ease, transform 0.16s ease;
+}
+
+.row-handover-btn:hover {
+    background: #0c3b6e;
+    transform: translateY(-1px);
+}
+
+.row-handover-btn.is-completed {
+    background: #eef4fb;
+    color: #001f3f;
+    border: 1px solid rgba(0, 31, 63, 0.18);
+}
+
+.row-handover-btn.is-completed:hover {
+    background: #dbeafe;
+}
+
+.rejection-reason-note {
+    margin-top: 8px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border-left: 3px solid #e11d48;
+    background: #fff1f2;
+    color: #9f1239;
+    font-size: 12.5px;
+    line-height: 1.45;
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    white-space: normal;
+    word-break: break-word;
+}
+
+.rejection-reason-note i {
+    margin-top: 2px;
+    flex-shrink: 0;
+    color: #e11d48;
+}
+
+[data-theme="dark"] .rejection-reason-note {
+    background: rgba(225, 29, 72, 0.16);
+    color: #fecdd3;
+    border-left-color: #fb7185;
+}
+
+[data-theme="dark"] .rejection-reason-note i {
+    color: #fb7185;
 }
 
 .no-results {
@@ -1310,6 +1410,44 @@ tr:hover {
 /* =========================================================
    DARK MODE PARITY FOR HANDOVER WORKSPACE
    ========================================================= */
+[data-theme="dark"] .type.claimed {
+    color: #60a5fa !important;
+}
+
+[data-theme="dark"] .status.claimed {
+    background: rgba(59, 130, 246, 0.22) !important;
+    color: #93c5fd !important;
+}
+
+[data-theme="dark"] .row-pin-chip {
+    background: rgba(255, 204, 0, 0.14);
+    border-color: rgba(255, 204, 0, 0.38);
+    color: #fde047;
+}
+
+[data-theme="dark"] .row-pin-chip strong {
+    color: #ffcc00;
+}
+
+[data-theme="dark"] .row-handover-btn {
+    background: #ffcc00;
+    color: #0b1220;
+}
+
+[data-theme="dark"] .row-handover-btn:hover {
+    background: #fde047;
+}
+
+[data-theme="dark"] .row-handover-btn.is-completed {
+    background: #162238;
+    color: #e2e8f0;
+    border-color: rgba(148, 163, 184, 0.28);
+}
+
+[data-theme="dark"] .row-handover-btn.is-completed:hover {
+    background: #1e293b;
+}
+
 [data-theme="dark"] .status.returned {
     background: rgba(16, 185, 129, 0.22) !important;
     color: #6ee7b7 !important;

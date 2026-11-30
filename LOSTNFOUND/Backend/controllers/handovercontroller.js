@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Handover = require('../models/handover');
+const Claim = require('../models/claim');
 const Item = require('../models/item');
 const User = require('../models/user');
 const { memoryStore, isDbConnected } = require('../DB/memoryStore');
@@ -15,6 +16,23 @@ const {
 } = require('../utils/handoverLogic');
 const { sendHandoverVerifiedEmails } = require('../utils/handoverEmail');
 const { emitToUser } = require('../utils/handoverHub');
+
+function getAuthUserId(reqUser) {
+    if (!reqUser) return '';
+    return String(reqUser.id || reqUser._id || reqUser.userId || '').trim();
+}
+
+function resolveItemReporterId(item) {
+    if (!item || typeof item !== 'object') return null;
+    const raw =
+        item.reportedBy ||
+        item.user ||
+        item.userId ||
+        item.postedBy ||
+        item.createdBy ||
+        null;
+    return raw ? (raw._id || raw) : null;
+}
 
 async function resolveEntities(handover) {
     if (!handover) return { item: null, reporter: null, claimant: null };
@@ -185,68 +203,175 @@ async function loadAuthorizedHandover(handoverId, userId) {
     return { handover, viewerRole };
 }
 
+async function ensureHandoverDocumentForVerifiedClaim(claim) {
+    if (!claim || claim.status !== 'verified') return null;
+
+    if (!isDbConnected()) {
+        return memoryStore.createOrGetHandoverForClaim(claim._id);
+    }
+
+    let handover = await Handover.findOne({ claimId: claim._id });
+    if (handover) return handover;
+
+    const itemId = claim.itemId && (claim.itemId._id || claim.itemId);
+    const claimantId = claim.claimantId && (claim.claimantId._id || claim.claimantId);
+    if (!itemId || !claimantId) return null;
+
+    const item = await Item.findById(itemId).lean();
+    if (!item) return null;
+
+    const reporterId = resolveItemReporterId(item);
+    if (!reporterId) {
+        console.warn(`[HANDOVER] Cannot provision handover for claim ${claim._id}: item ${item._id} has no reporter ID.`);
+        return null;
+    }
+
+    const pin = generateHandoverPin();
+    const now = new Date();
+    const isAlreadyReturned = String(item.verificationStatus || '').toLowerCase() === 'returned';
+
+    try {
+        handover = await Handover.create({
+            claimId: claim._id,
+            itemId: item._id,
+            reporterId,
+            claimantId,
+            status: isAlreadyReturned ? 'completed' : 'active',
+            pinHash: isAlreadyReturned ? '' : hashHandoverPin(pin),
+            pinDisplay: isAlreadyReturned ? '' : pin,
+            pinAttempts: 0,
+            pinGeneratedAt: now,
+            completedAt: isAlreadyReturned ? now : null,
+            messages: [
+                {
+                    senderId: null,
+                    senderRole: 'system',
+                    senderName: 'LO$TKART',
+                    body: `Claim verified by admin for "${item.itemName || 'this item'}". Coordinate your campus pickup here, optionally unlock contact info, and confirm handover with the 6-digit pickup PIN.`,
+                    createdAt: now
+                }
+            ]
+        });
+        return handover;
+    } catch (err) {
+        // Handle race condition where duplicate unique claimId was created concurrently
+        if (err && err.code === 11000) {
+            return Handover.findOne({ claimId: claim._id });
+        }
+        throw err;
+    }
+}
+
+async function syncMissingHandoversForUser(userId) {
+    if (!userId) return;
+
+    if (!isDbConnected()) {
+        const allClaims = memoryStore.getClaims();
+        for (const c of allClaims) {
+            if (c.status !== 'verified') continue;
+            const cClaimantId = c.claimantId && String(c.claimantId._id || c.claimantId);
+            const cReporterId = c.itemId && c.itemId.reportedBy && String(c.itemId.reportedBy._id || c.itemId.reportedBy);
+            if (cClaimantId === userId || cReporterId === userId) {
+                memoryStore.createOrGetHandoverForClaim(c._id);
+            }
+        }
+        return;
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(userId)) return;
+
+    try {
+        // Find all verified claims where user is claimant OR reported the item
+        const userItems = await Item.find({
+            $or: [
+                { reportedBy: userId },
+                { user: userId },
+                { userId: userId },
+                { postedBy: userId },
+                { createdBy: userId }
+            ]
+        })
+            .select('_id')
+            .lean();
+        const userItemIds = userItems.map((i) => i._id);
+
+        const verifiedClaims = await Claim.find({
+            status: 'verified',
+            $or: [
+                { claimantId: userId },
+                ...(userItemIds.length > 0 ? [{ itemId: { $in: userItemIds } }] : [])
+            ]
+        }).lean();
+
+        if (verifiedClaims.length === 0) return;
+
+        const claimIds = verifiedClaims.map((c) => c._id);
+        const existing = await Handover.find({ claimId: { $in: claimIds } })
+            .select('claimId')
+            .lean();
+        const existingSet = new Set(existing.map((h) => String(h.claimId)));
+
+        for (const claim of verifiedClaims) {
+            if (!existingSet.has(String(claim._id))) {
+                await ensureHandoverDocumentForVerifiedClaim(claim);
+            }
+        }
+    } catch (err) {
+        console.warn('[HANDOVER] Auto-sync warning:', err.message);
+    }
+}
+
+exports.ensureHandoverDocumentForVerifiedClaim = ensureHandoverDocumentForVerifiedClaim;
+exports.syncMissingHandoversForUser = syncMissingHandoversForUser;
+
 exports.provisionHandoverForVerifiedClaim = async ({ claim, portalUrl = '' }) => {
     if (!claim) return { handover: null, emailResult: { mode: 'in-app-only', sentCount: 0 } };
 
-    let handover = null;
-    if (!isDbConnected()) {
-        handover = memoryStore.createOrGetHandoverForClaim(claim._id);
-    } else {
-        handover = await Handover.findOne({ claimId: claim._id });
-        if (!handover) {
-            const item = await Item.findById(claim.itemId).lean();
-            if (item && item.reportedBy) {
-                const pin = generateHandoverPin();
-                const now = new Date();
-                handover = await Handover.create({
-                    claimId: claim._id,
-                    itemId: item._id,
-                    reporterId: item.reportedBy,
-                    claimantId: claim.claimantId,
-                    status: 'active',
-                    pinHash: hashHandoverPin(pin),
-                    pinDisplay: pin,
-                    pinAttempts: 0,
-                    pinGeneratedAt: now,
-                    messages: [
-                        {
-                            senderId: null,
-                            senderRole: 'system',
-                            senderName: 'LO$TKART',
-                            body: `Claim verified by admin for "${item.itemName || 'this item'}". Coordinate your campus pickup here, optionally unlock contact info, and confirm handover with the 6-digit pickup PIN.`,
-                            createdAt: now
-                        }
-                    ]
-                });
-            }
-        }
-    }
-
+    const handover = await ensureHandoverDocumentForVerifiedClaim(claim);
     if (!handover) {
         return { handover: null, emailResult: { mode: 'in-app-only', sentCount: 0 } };
     }
 
-    const { item, reporter, claimant } = await resolveEntities(handover);
-    const emailResult = await sendHandoverVerifiedEmails({
-        reporter,
-        claimant,
-        item,
-        portalUrl
-    });
+    let emailResult = { mode: 'in-app-only', sentCount: 0 };
+    try {
+        const { item, reporter, claimant } = await resolveEntities(handover);
+        emailResult = await sendHandoverVerifiedEmails({
+            reporter,
+            claimant,
+            item,
+            portalUrl
+        });
+    } catch (err) {
+        console.warn('[HANDOVER] Email notification skipped due to error:', err.message);
+    }
 
-    await emitHandoverEventToParticipants(handover, 'handover:created');
+    try {
+        await emitHandoverEventToParticipants(handover, 'handover:created');
+    } catch (err) {
+        console.warn('[HANDOVER] WebSocket emit warning:', err.message);
+    }
 
     return { handover, emailResult };
 };
 
 exports.listMyHandovers = async (req, res) => {
     try {
-        const userId = String(req.user.id);
+        const userId = getAuthUserId(req.user);
+        if (!userId) {
+            return res.status(401).json({ message: 'Invalid session.' });
+        }
+
+        // Self-heal: auto-provision any verified claims missing a Handover record
+        await syncMissingHandoversForUser(userId);
+
         let rawList = [];
 
         if (!isDbConnected()) {
             rawList = memoryStore.getHandoversForUser(userId);
         } else {
+            if (!mongoose.Types.ObjectId.isValid(userId)) {
+                return res.status(200).json({ handovers: [], activeCount: 0, totalUnread: 0 });
+            }
             rawList = await Handover.find({
                 $or: [{ reporterId: userId }, { claimantId: userId }]
             })
@@ -285,7 +410,7 @@ exports.listMyHandovers = async (req, res) => {
 
 exports.getHandoverDetail = async (req, res) => {
     try {
-        const userId = String(req.user.id);
+        const userId = getAuthUserId(req.user);
         const auth = await loadAuthorizedHandover(req.params.id, userId);
         if (auth.errorStatus) {
             return res.status(auth.errorStatus).json({ message: auth.errorMessage });
@@ -311,7 +436,7 @@ exports.getHandoverDetail = async (req, res) => {
 
 exports.sendMessage = async (req, res) => {
     try {
-        const userId = String(req.user.id);
+        const userId = getAuthUserId(req.user);
         const auth = await loadAuthorizedHandover(req.params.id, userId);
         if (auth.errorStatus) {
             return res.status(auth.errorStatus).json({ message: auth.errorMessage });
@@ -387,7 +512,7 @@ exports.sendMessage = async (req, res) => {
 
 exports.markRead = async (req, res) => {
     try {
-        const userId = String(req.user.id);
+        const userId = getAuthUserId(req.user);
         const auth = await loadAuthorizedHandover(req.params.id, userId);
         if (auth.errorStatus) {
             return res.status(auth.errorStatus).json({ message: auth.errorMessage });
@@ -412,7 +537,7 @@ exports.markRead = async (req, res) => {
 
 exports.toggleContactShare = async (req, res) => {
     try {
-        const userId = String(req.user.id);
+        const userId = getAuthUserId(req.user);
         const auth = await loadAuthorizedHandover(req.params.id, userId);
         if (auth.errorStatus) {
             return res.status(auth.errorStatus).json({ message: auth.errorMessage });
@@ -486,7 +611,7 @@ exports.toggleContactShare = async (req, res) => {
 
 exports.regeneratePin = async (req, res) => {
     try {
-        const userId = String(req.user.id);
+        const userId = getAuthUserId(req.user);
         const auth = await loadAuthorizedHandover(req.params.id, userId);
         if (auth.errorStatus) {
             return res.status(auth.errorStatus).json({ message: auth.errorMessage });
@@ -554,14 +679,17 @@ exports.regeneratePin = async (req, res) => {
 
 exports.verifyPin = async (req, res) => {
     try {
-        const userId = String(req.user.id);
+        const userId = getAuthUserId(req.user);
         const auth = await loadAuthorizedHandover(req.params.id, userId);
         if (auth.errorStatus) {
             return res.status(auth.errorStatus).json({ message: auth.errorMessage });
         }
 
         const { handover, viewerRole } = auth;
-        if (viewerRole !== 'reporter') {
+        const isSelfTestHandover =
+            String(handover.reporterId && (handover.reporterId._id || handover.reporterId)) ===
+            String(handover.claimantId && (handover.claimantId._id || handover.claimantId));
+        if (viewerRole !== 'reporter' && !isSelfTestHandover) {
             return res.status(403).json({ message: 'Only the item reporter can submit the pickup PIN to confirm handover.' });
         }
 

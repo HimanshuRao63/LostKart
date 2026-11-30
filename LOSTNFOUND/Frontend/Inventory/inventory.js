@@ -1,6 +1,7 @@
 let allItems = [];
+let activeCategory = 'all';
+let searchQuery = '';
 let sortDescending = true;
-const API_BASE_URL = 'https://lostkart.onrender.com';
 
 // 1. Fetch approved items from backend (with weak-network retries & cache fallback)
 async function fetchItems() {
@@ -25,6 +26,13 @@ async function fetchItems() {
     const applyInitialCategory = () => {
         const urlParams = new URLSearchParams(window.location.search);
         const requestedCategory = (urlParams.get('category') || 'all').toLowerCase();
+        const requestedQuery = (urlParams.get('q') || '').trim();
+
+        const searchInput = document.getElementById('inventorySearchInput');
+        if (requestedQuery && searchInput) {
+            searchInput.value = requestedQuery;
+            searchQuery = requestedQuery;
+        }
 
         const matchingBtn = Array.from(document.querySelectorAll('.cat-btn')).find((btn) => {
             const onclickAttr = btn.getAttribute('onclick') || '';
@@ -36,7 +44,7 @@ async function fetchItems() {
 
     try {
         const fetcher = net
-            ? net.resilientFetch(`${API_BASE_URL}/api/items`, { method: 'GET' }, { retries: 2, timeoutMs: 9000 })
+            ? net.resilientFetch('/api/items', { method: 'GET' }, { retries: 2, timeoutMs: 9000 })
             : fetch('/api/items');
         const response = await fetcher;
         if (!response.ok) {
@@ -70,7 +78,18 @@ function displayItems(items) {
     if (!container) return;
 
     if (!items || items.length === 0) {
-        container.innerHTML = `
+        const hasSearch = Boolean(searchQuery.trim());
+        const safeQuery = escapeHtml(searchQuery.trim());
+        container.innerHTML = hasSearch
+            ? `
+        <div class="empty-state" style="grid-column: 1 / -1;">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <h4>No items match "${safeQuery}"</h4>
+            <p>Try a different item name, campus location, or clear your search filter.</p>
+            <button type="button" class="empty-clear-btn" onclick="clearInventorySearch()">Clear Search</button>
+        </div>
+    `
+            : `
         <div class="empty-state" style="grid-column: 1 / -1;">
             <i class="fa-solid fa-box-open"></i>
             <h4>No items in this category</h4>
@@ -122,7 +141,77 @@ function displayItems(items) {
         .join('');
 }
 
-// 3. Category filtering (supports both 'stationary' and 'stationery' cleanly)
+// 3. Unified Category + Multi-Field Search + Date Sort filtering
+function normalizeCategory(cat) {
+    const normalized = String(cat || 'all').trim().toLowerCase();
+    return normalized === 'stationery' ? 'stationary' : normalized || 'all';
+}
+
+function applyInventoryFilters() {
+    const targetCategory = normalizeCategory(activeCategory);
+    const trimmedQuery = searchQuery.trim();
+    const tokens = trimmedQuery.toLowerCase().split(/\s+/).filter(Boolean);
+
+    const filtered = allItems
+        .filter((item) => {
+            if (!item || typeof item !== 'object') return false;
+
+            if (targetCategory !== 'all') {
+                if (normalizeCategory(item.category) !== targetCategory) return false;
+            }
+
+            if (tokens.length === 0) return true;
+
+            const rawCat = String(item.category || '').toLowerCase();
+            const catAlias = rawCat === 'stationary' ? 'stationary stationery' : rawCat;
+            const haystack = [
+                item.itemName,
+                item.title,
+                item.location,
+                item.colour,
+                item.color,
+                item.description,
+                item.status,
+                catAlias
+            ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+
+            return tokens.every((token) => haystack.includes(token));
+        })
+        .sort((a, b) => {
+            const dateA = new Date(a.createdAt || a.date || 0).getTime() || 0;
+            const dateB = new Date(b.createdAt || b.date || 0).getTime() || 0;
+            return sortDescending ? dateB - dateA : dateA - dateB;
+        });
+
+    const clearBtn = document.getElementById('inventorySearchClearBtn');
+    if (clearBtn) {
+        clearBtn.hidden = trimmedQuery.length === 0;
+    }
+
+    const countEl = document.getElementById('inventoryResultCount');
+    if (countEl) {
+        const unit = filtered.length === 1 ? 'item' : 'items';
+        countEl.textContent = trimmedQuery
+            ? `${filtered.length} ${unit} found`
+            : `${filtered.length} ${unit}`;
+    }
+
+    displayItems(filtered);
+}
+
+function clearInventorySearch() {
+    const searchInput = document.getElementById('inventorySearchInput');
+    searchQuery = '';
+    if (searchInput) {
+        searchInput.value = '';
+        searchInput.focus();
+    }
+    applyInventoryFilters();
+}
+
 function filterByCategory(category, clickedBtn) {
     document.querySelectorAll('.cat-btn').forEach((btn) => btn.classList.remove('active'));
     if (clickedBtn) {
@@ -132,19 +221,8 @@ function filterByCategory(category, clickedBtn) {
         if (firstBtn) firstBtn.classList.add('active');
     }
 
-    const normalized = String(category || 'all').toLowerCase();
-    if (normalized === 'all') {
-        displayItems(allItems);
-    } else {
-        const filtered = allItems.filter((item) => {
-            const cat = (item.category || '').toLowerCase();
-            if (normalized === 'stationary' || normalized === 'stationery') {
-                return cat === 'stationary' || cat === 'stationery';
-            }
-            return cat === normalized;
-        });
-        displayItems(filtered);
-    }
+    activeCategory = String(category || 'all').toLowerCase();
+    applyInventoryFilters();
 }
 
 // 4. Item Detail Modal
@@ -342,24 +420,40 @@ async function submitClaimForm(e) {
     }
 }
 
-// 7. Sort toggle handler
+// 7. Search & Sort toggle handlers
+const searchInputEl = document.getElementById('inventorySearchInput');
+const searchClearBtnEl = document.getElementById('inventorySearchClearBtn');
+
+if (searchInputEl) {
+    searchInputEl.addEventListener('input', (e) => {
+        searchQuery = e.target.value || '';
+        applyInventoryFilters();
+    });
+
+    searchInputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && searchQuery) {
+            e.preventDefault();
+            clearInventorySearch();
+        }
+    });
+}
+
+if (searchClearBtnEl) {
+    searchClearBtnEl.addEventListener('click', clearInventorySearch);
+}
+
 const sortBtn = document.getElementById('sortToggleBtn');
 if (sortBtn) {
     sortBtn.addEventListener('click', () => {
         sortDescending = !sortDescending;
-        allItems.sort((a, b) => {
-            const dateA = new Date(a.createdAt || 0);
-            const dateB = new Date(b.createdAt || 0);
-            return sortDescending ? dateB - dateA : dateA - dateB;
-        });
-
-        const activeBtn = document.querySelector('.cat-btn.active');
-        let category = 'all';
-        if (activeBtn) {
-            const match = (activeBtn.getAttribute('onclick') || '').match(/'([^']+)'/);
-            if (match) category = match[1];
+        const icon = sortBtn.querySelector('i');
+        if (icon) {
+            icon.className = sortDescending
+                ? 'fa-solid fa-arrow-down-short-wide'
+                : 'fa-solid fa-arrow-up-short-wide';
         }
-        filterByCategory(category, activeBtn);
+        sortBtn.title = sortDescending ? 'Newest first' : 'Oldest first';
+        applyInventoryFilters();
     });
 }
 

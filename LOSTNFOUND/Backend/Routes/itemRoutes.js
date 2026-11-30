@@ -6,6 +6,9 @@ const { CloudinaryStorage } = require('multer-storage-cloudinary');
 const cloudinary = require('../DB/cloudinary');
 const verifyToken = require('../middleware/token');
 const itemController = require('../controllers/itemcontroller');
+const Claim = require('../models/claim');
+const Handover = require('../models/handover');
+const { syncMissingHandoversForUser } = require('../controllers/handovercontroller');
 const { memoryStore, isDbConnected } = require('../DB/memoryStore');
 
 // ==========================================
@@ -83,21 +86,21 @@ const uploadClaimProof = multer({
 // 3. ROUTES
 // ==========================================
 
-// GET Logged-in User's Reports for Dashboard (/api/items/my-reports)
+// GET Logged-in User's Reports & Claimed Items for Dashboard (/api/items/my-reports)
 router.get('/my-reports', verifyToken, async (req, res) => {
     try {
-        const userId = String(req.user.id || req.user._id || req.user.userId);
+        const userId = String(req.user.id || req.user._id || req.user.userId || '').trim();
+        if (!userId) {
+            return res.status(401).json({ message: "Invalid user session." });
+        }
+
+        // Self-heal any verified claims missing a Handover record before loading dashboard
+        await syncMissingHandoversForUser(userId);
 
         if (!isDbConnected()) {
-            return res.status(200).json(memoryStore.getUserItems(userId));
+            return res.status(200).json(memoryStore.getUserDashboardRecords(userId));
         }
 
-        // Use controller function if one already exists
-        if (typeof itemController.getUserItems === 'function') {
-            return itemController.getUserItems(req, res);
-        }
-
-        // Otherwise query the registered Mongoose Item model directly
         const ItemModel = mongoose.models.Item || mongoose.models.item || Object.values(mongoose.models).find(
             m => m.modelName.toLowerCase().includes('item')
         );
@@ -106,19 +109,98 @@ router.get('/my-reports', verifyToken, async (req, res) => {
             return res.status(500).json({ message: "Item model not found." });
         }
 
-        // Fetch all items and match against common user reference field names
-        const allItems = await ItemModel.find().sort({ createdAt: -1 }).lean();
-        const userItems = allItems.filter(item => {
-            const ownerId =
-                item.user ||
-                item.userId ||
-                item.reportedBy ||
-                item.postedBy ||
-                item.createdBy;
-            return ownerId && String(ownerId._id || ownerId) === userId;
+        const isValidObjId = mongoose.Types.ObjectId.isValid(userId);
+
+        const [allItems, userClaims, userHandovers] = await Promise.all([
+            ItemModel.find().sort({ createdAt: -1 }).lean(),
+            isValidObjId
+                ? Claim.find({ claimantId: userId })
+                      .populate({
+                          path: 'itemId',
+                          select: 'itemName category location status verificationStatus createdAt'
+                      })
+                      .sort({ createdAt: -1 })
+                      .lean()
+                : [],
+            isValidObjId
+                ? Handover.find({
+                      $or: [{ reporterId: userId }, { claimantId: userId }]
+                  })
+                      .select('_id claimId itemId reporterId claimantId status pinDisplay pinAttempts')
+                      .lean()
+                : []
+        ]);
+
+        const handoverByItemId = new Map();
+        const handoverByClaimId = new Map();
+        for (const h of userHandovers) {
+            if (h.itemId) handoverByItemId.set(String(h.itemId), h);
+            if (h.claimId) handoverByClaimId.set(String(h.claimId), h);
+        }
+
+        const reportedRecords = allItems
+            .filter(item => {
+                const ownerId =
+                    item.user ||
+                    item.userId ||
+                    item.reportedBy ||
+                    item.postedBy ||
+                    item.createdBy;
+                return ownerId && String(ownerId._id || ownerId) === userId;
+            })
+            .map(item => {
+                const h = handoverByItemId.get(String(item._id));
+                return {
+                    ...item,
+                    recordKind: 'item',
+                    handoverId: h ? String(h._id) : null,
+                    handoverStatus: h ? h.status : null
+                };
+            });
+
+        const claimedRecords = userClaims.map(claim => {
+            const linkedItem = claim.itemId && typeof claim.itemId === 'object' ? claim.itemId : null;
+            const h = handoverByClaimId.get(String(claim._id));
+            const claimStatus = String(claim.status || 'pending').toLowerCase();
+
+            let verificationStatus = 'pending';
+            if (
+                (h && h.status === 'completed') ||
+                (linkedItem && String(linkedItem.verificationStatus || '').toLowerCase() === 'returned')
+            ) {
+                verificationStatus = 'returned';
+            } else if (claimStatus === 'verified') {
+                verificationStatus = 'claimed';
+            } else if (claimStatus === 'rejected') {
+                verificationStatus = 'rejected';
+            }
+
+            const pinLocked = h && Number(h.pinAttempts || 0) >= 5;
+            return {
+                _id: claim._id,
+                recordKind: 'claim',
+                claimId: String(claim._id),
+                itemId: linkedItem ? String(linkedItem._id) : String(claim.itemId || ''),
+                itemName: (linkedItem && linkedItem.itemName) || 'Claimed Item',
+                category: (linkedItem && linkedItem.category) || 'other',
+                status: 'claimed',
+                verificationStatus,
+                rejectionReason: claimStatus === 'rejected' ? claim.adminNotes || '' : '',
+                handoverId: h ? String(h._id) : null,
+                handoverStatus: h ? h.status : null,
+                pinCode:
+                    h && h.status === 'active' && !pinLocked && String(h.claimantId) === userId
+                        ? h.pinDisplay || ''
+                        : null,
+                createdAt: claim.createdAt
+            };
         });
 
-        res.status(200).json(userItems);
+        const combined = [...reportedRecords, ...claimedRecords].sort(
+            (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0)
+        );
+
+        res.status(200).json(combined);
     } catch (error) {
         console.error("Error fetching user dashboard reports:", error);
         res.status(500).json({ message: "Failed to load user reports." });

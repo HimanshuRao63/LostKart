@@ -508,13 +508,20 @@ body {
 }
 
 /* =========================================
-   DYNAMIC MOTION & LIVE CAMPUS STATS STRIP
+   PULL-TO-REFRESH INDICATOR (HOMEPAGE)
    ========================================= */
-.hero-logo-container {
-    animation: none !important;
-    transform: none !important;
+@keyframes lkPullSpin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
 }
 
+/* =========================================
+   DYNAMIC MOTION & LIVE CAMPUS STATS STRIP
+   ========================================= */
 .toptext {
     transition: opacity 0.38s ease, transform 0.38s ease;
     min-height: 1.5em;

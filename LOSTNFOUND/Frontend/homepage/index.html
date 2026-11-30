@@ -150,6 +150,14 @@
         <div id="lkScrollProgress" class="lk-scroll-progress" aria-hidden="true"></div>
     </nav>
 
+    <!-- PULL TO REFRESH INDICATOR -->
+    <div id="lkPullRefreshIndicator" class="lk-pull-refresh" role="status" aria-live="polite" aria-hidden="true">
+        <span class="lk-pull-refresh-pill">
+            <i id="lkPullRefreshIcon" class="fa-solid fa-rotate-right" aria-hidden="true"></i>
+            <span id="lkPullRefreshText">Pull down to refresh</span>
+        </span>
+    </div>
+
     <!-- MOBILE DRAWER -->
     <div class="offcanvas offcanvas-end mobile-navbar-drawer" tabindex="-1" id="mobileNavbarDrawer">
         <div class="offcanvas-header">
@@ -182,8 +190,11 @@
     <!-- HERO -->
     <section class="hero-surface">
         <div id="userGreeting" class="user-greeting"></div>
-        <div class="hero-logo-container">
-            <img src="../Images/logo.jpg" alt="LO$TKART Logo" decoding="async" fetchpriority="high">
+        <div class="hero-logo-container" id="heroLogoBtn" role="button" tabindex="0"
+            aria-label="LO$TKART logo — hover or tap to animate border" data-logo-animating="false">
+            <div class="hero-logo-inner">
+                <img src="../Images/logo.jpg" alt="LO$TKART Logo" decoding="async" fetchpriority="high">
+            </div>
         </div>
         <div class="toptext" id="heroTagline">Report what you found, track what you lost.</div>
         <div class="buttons">
