@@ -7,6 +7,8 @@ const {
     formatRejectionReason,
     normalizeDashboardRecord,
     buildItemShareUrl,
+    isShareableItemImage,
+    resolveFoundItemName,
     filterAdminUsers
 } = require('./featureLogic');
 
@@ -187,5 +189,19 @@ test('filterAdminUsers filters by status and searches name, roll number, and ema
     assert.deepEqual(filterAdminUsers(sampleUsers, { status: 'active' }).map((u) => u._id), ['1', '3']);
     assert.deepEqual(filterAdminUsers(sampleUsers, { query: 'DU2024CS01' }).map((u) => u._id), ['1']);
     assert.deepEqual(filterAdminUsers(sampleUsers, { query: 'priya ec08' }).map((u) => u._id), ['2']);
+});
+
+test('isShareableItemImage blocks hidden/placeholder images and allows visible photos', () => {
+    assert.equal(isShareableItemImage({ imagePath: 'https://res.cloudinary.com/demo/item.jpg', showImage: true }), true);
+    assert.equal(isShareableItemImage({ imagePath: 'https://res.cloudinary.com/demo/item.jpg', showImage: false }), false);
+    assert.equal(isShareableItemImage({ imagePath: 'data:image/svg+xml;charset=UTF-8,...IMAGE%20HIDDEN...', showImage: true }), false);
+    assert.equal(isShareableItemImage({ imagePath: 'https://placehold.co/400x300?text=No+Image', showImage: true }), false);
+});
+
+test('resolveFoundItemName uses optional itemName when provided and falls back cleanly to category', () => {
+    assert.equal(resolveFoundItemName('  Black Casio Watch  ', 'accessories'), 'Black Casio Watch');
+    assert.equal(resolveFoundItemName('   ', 'stationary'), 'Stationery');
+    assert.equal(resolveFoundItemName('', 'electronics'), 'Electronics');
+    assert.equal(resolveFoundItemName('', ''), 'Found Item');
 });
 

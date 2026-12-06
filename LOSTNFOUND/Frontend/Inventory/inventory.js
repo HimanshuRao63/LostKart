@@ -286,6 +286,9 @@ function openItemModal(itemId) {
 
     const overlay = document.getElementById('itemModalOverlay');
     if (overlay) overlay.classList.add('active');
+
+    // Warm shareable image File while user views the modal so navigator.share fires immediately inside tap gesture
+    startShareFilePrefetch(item);
 }
 
 async function copyShareTextFallback(text) {
@@ -313,6 +316,109 @@ async function copyShareTextFallback(text) {
     }
 }
 
+function isShareableItemImage(item) {
+    if (!item || !item.imagePath) return false;
+    if (item.showImage === false || item.showImage === 'false') return false;
+    const src = String(item.imagePath).trim();
+    if (!src) return false;
+    if (src.includes('IMAGE%20HIDDEN') || src.includes('placehold.co')) return false;
+    return true;
+}
+
+function rasterizeSvgBlobToPng(svgBlob) {
+    return new Promise((resolve, reject) => {
+        const objectUrl = URL.createObjectURL(svgBlob);
+        const img = new Image();
+        img.onload = () => {
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = img.naturalWidth || 800;
+                canvas.height = img.naturalHeight || 600;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) {
+                    URL.revokeObjectURL(objectUrl);
+                    return reject(new Error('Canvas unavailable'));
+                }
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                URL.revokeObjectURL(objectUrl);
+                canvas.toBlob((pngBlob) => {
+                    if (pngBlob) resolve(pngBlob);
+                    else reject(new Error('PNG export failed'));
+                }, 'image/png');
+            } catch (err) {
+                URL.revokeObjectURL(objectUrl);
+                reject(err);
+            }
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error('SVG load failed'));
+        };
+        img.src = objectUrl;
+    });
+}
+
+let shareFilePrefetchState = { itemId: null, promise: null, file: null };
+
+function startShareFilePrefetch(item) {
+    if (!item || !isShareableItemImage(item)) {
+        shareFilePrefetchState = { itemId: null, promise: null, file: null };
+        return;
+    }
+    const id = String(item._id);
+    if (shareFilePrefetchState.itemId === id && (shareFilePrefetchState.file || shareFilePrefetchState.promise)) {
+        return;
+    }
+    const promise = prepareShareImageFile(item).then((file) => {
+        if (shareFilePrefetchState.itemId === id) {
+            shareFilePrefetchState.file = file;
+        }
+        return file;
+    });
+    shareFilePrefetchState = { itemId: id, promise, file: null };
+}
+
+async function prepareShareImageFile(item) {
+    if (!isShareableItemImage(item) || typeof File === 'undefined') return null;
+
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 4500) : null;
+
+    try {
+        const src = String(item.imagePath).trim();
+        const fetchOpts = src.startsWith('data:')
+            ? {}
+            : { mode: 'cors', signal: controller ? controller.signal : undefined };
+        const res = await fetch(src, fetchOpts);
+        if (!res.ok) return null;
+
+        let blob = await res.blob();
+        if (!blob || !blob.size) return null;
+
+        let mime = String(blob.type || '').toLowerCase();
+        if (mime.includes('svg')) {
+            blob = await rasterizeSvgBlobToPng(blob);
+            mime = 'image/png';
+        } else if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+            if (!mime.startsWith('image/')) return null;
+            mime = 'image/jpeg';
+        }
+
+        const ext = mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg';
+        const slug = String(item.itemName || item.category || 'lostkart-item')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+            .slice(0, 40) || 'lostkart-item';
+
+        return new File([blob], `${slug}.${ext}`, { type: mime });
+    } catch (_) {
+        return null;
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
 async function shareItem(itemId) {
     const item = allItems.find((i) => String(i._id) === String(itemId));
     if (!item) return;
@@ -320,13 +426,16 @@ async function shareItem(itemId) {
     const itemName = item.itemName || item.title || item.category || 'Reported Item';
     const statusLabel = item.status === 'lost' ? 'Lost' : 'Found';
     const locationLabel = item.location ? ` near ${item.location}` : '';
-    const shareUrl = `${window.location.origin}${window.location.pathname}?item=${encodeURIComponent(String(item._id))}`;
+    const shareUrl = `${window.location.origin}/api/items/share/${encodeURIComponent(String(item._id))}`;
     const shareText = `${statusLabel} on LO$TKART: ${itemName}${locationLabel}`;
+    const hasPhoto = isShareableItemImage(item);
 
     const shareBtn = document.getElementById('modalShareBtn');
+    const originalHtml = shareBtn ? shareBtn.innerHTML : '';
+
     const flashSharedState = (label) => {
         if (!shareBtn) return;
-        const originalHtml = shareBtn.innerHTML;
+        shareBtn.disabled = false;
         shareBtn.innerHTML = `<i class="fa-solid fa-check"></i> <span>${label}</span>`;
         setTimeout(() => {
             if (shareBtn && document.body.contains(shareBtn)) {
@@ -335,7 +444,53 @@ async function shareItem(itemId) {
         }, 1800);
     };
 
+    const restoreShareBtn = () => {
+        if (shareBtn && document.body.contains(shareBtn)) {
+            shareBtn.disabled = false;
+            shareBtn.innerHTML = originalHtml;
+        }
+    };
+
     if (typeof navigator.share === 'function') {
+        let imageFile = null;
+        if (hasPhoto && typeof navigator.canShare === 'function') {
+            if (shareFilePrefetchState.itemId === String(item._id) && shareFilePrefetchState.file) {
+                imageFile = shareFilePrefetchState.file;
+            } else {
+                if (shareBtn) {
+                    shareBtn.disabled = true;
+                    shareBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Sharing...</span>';
+                }
+                imageFile =
+                    shareFilePrefetchState.itemId === String(item._id) && shareFilePrefetchState.promise
+                        ? await shareFilePrefetchState.promise
+                        : await prepareShareImageFile(item);
+            }
+        }
+
+        // 1) Prefer Web Share Level 2 with the actual item image attached
+        if (imageFile && typeof navigator.canShare === 'function') {
+            const payloadWithFile = {
+                files: [imageFile],
+                title: `LO$TKART — ${itemName}`,
+                text: `${shareText}\n${shareUrl}`
+            };
+            if (navigator.canShare(payloadWithFile)) {
+                try {
+                    await navigator.share(payloadWithFile);
+                    flashSharedState('Shared');
+                    return;
+                } catch (err) {
+                    if (err && err.name === 'AbortError') {
+                        restoreShareBtn();
+                        return;
+                    }
+                    // Fall through to link-only native share
+                }
+            }
+        }
+
+        // 2) Fallback to native share sheet with OG preview link
         try {
             await navigator.share({
                 title: `LO$TKART — ${itemName}`,
@@ -345,16 +500,25 @@ async function shareItem(itemId) {
             flashSharedState('Shared');
             return;
         } catch (err) {
-            if (err && err.name === 'AbortError') return;
-            // Fall back to clipboard copy if native share fails
+            if (err && err.name === 'AbortError') {
+                restoreShareBtn();
+                return;
+            }
+            // Fall through to clipboard copy
         }
     }
 
+    restoreShareBtn();
     const copied = await copyShareTextFallback(shareUrl);
     if (copied) {
         flashSharedState('Link Copied');
         if (typeof showToast === 'function') {
-            showToast('Item link copied! Share it anywhere.', 'success');
+            showToast(
+                hasPhoto
+                    ? 'Item link copied! Paste anywhere to share with photo preview.'
+                    : 'Item link copied! Share it anywhere.',
+                'success'
+            );
         }
     } else if (typeof showToast === 'function') {
         showToast('Could not copy link automatically. Please copy the address bar URL.', 'warning');

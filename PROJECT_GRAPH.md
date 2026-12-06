@@ -87,11 +87,11 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
         │   └── forgot-password.js                # Handles /api/auth/forgot-password & /api/auth/reset-password flow
         ├── Inventory/
         │   ├── inventory.html                    # Public approved-items catalog, item detail modal & ownership claim modal
-        │   ├── inventory.js                      # Fetches /api/items, search/category/date filters, Share + ?item= deep-link, claim submission + offline queue
+        │   ├── inventory.js                      # Fetches /api/items, search/category/date filters, Share with image file + OG preview link + ?item= deep-link, claim submission + offline queue
         │   └── inventory.css                     # Inventory page stylesheet (4:3 card & uncropped modal ratios)
         ├── Report/
-        │   ├── found.html                        # Found item submission form (required photo + category/location/description)
-        │   ├── founditem.js                      # Camera/gallery picker, Canvas JPEG compression, drafts & /api/items/found submit
+        │   ├── found.html                        # Found item submission form (required photo + optional item name + category/location/description)
+        │   ├── founditem.js                      # Camera/gallery picker, Canvas JPEG compression, drafts & /api/items/found submit (with optional itemName)
         │   ├── found.css                         # Found report form stylesheet
         │   ├── Lost.html                         # Lost item submission form (optional photo + full item metadata)
         │   ├── lostitem.js                       # Camera/gallery picker, JPEG compression, drafts & /api/items/lost submit
@@ -139,6 +139,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 | `PUT /api/user/profile` | `verifyToken` | `server.js` (inline profile update: email, mobile/phone, name, rollno/rollNo) |
 | `GET /api/user/reports` | `verifyToken` | `server.js` (inline current user's reported items) |
 | `GET /api/items` | — | `controllers/itemcontroller.js#getItems` (approved & visible items only; hides `secretIdentifier`) |
+| `GET /api/items/share/:id` | — | `controllers/itemcontroller.js#renderItemSharePage` (Open Graph photo preview metadata + redirect to `/Inventory/inventory.html?item=:id`) |
 | `GET /api/items/my-reports` | `verifyToken` | `Routes/itemRoutes.js` (returns user's reported Lost/Found items + submitted Claimed items with active handover/PIN metadata; backfills missing handovers) |
 | `POST /api/items/found` | `verifyToken`, `uploadItem.single('image')` | `controllers/itemcontroller.js#reportFoundItem` |
 | `POST /api/items/lost` | `verifyToken`, `uploadItem.single('image')` | `controllers/itemcontroller.js#reportLostItem` |

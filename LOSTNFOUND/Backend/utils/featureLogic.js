@@ -201,6 +201,24 @@ function buildItemShareUrl(origin, pathname, itemId) {
     return `${cleanOrigin}${cleanPath}?item=${encodeURIComponent(cleanId)}`;
 }
 
+function isShareableItemImage(item) {
+    if (!item || typeof item !== 'object' || !item.imagePath) return false;
+    if (item.showImage === false || item.showImage === 'false') return false;
+    const src = String(item.imagePath).trim();
+    if (!src) return false;
+    if (src.includes('IMAGE%20HIDDEN') || src.includes('placehold.co')) return false;
+    return true;
+}
+
+function resolveFoundItemName(itemName, category) {
+    const clean = String(itemName || '').trim().slice(0, 120);
+    if (clean) return clean;
+    if (!category) return 'Found Item';
+    const cat = String(category).trim();
+    if (cat.toLowerCase() === 'stationary') return 'Stationery';
+    return cat.charAt(0).toUpperCase() + cat.slice(1);
+}
+
 function filterAdminUsers(users, { status = 'all', query = '' } = {}) {
     if (!Array.isArray(users)) return [];
     const normalizedStatus = String(status || 'all').trim().toLowerCase();
@@ -249,5 +267,7 @@ module.exports = {
     formatRejectionReason,
     normalizeDashboardRecord,
     buildItemShareUrl,
+    isShareableItemImage,
+    resolveFoundItemName,
     filterAdminUsers
 };
