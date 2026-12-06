@@ -24,7 +24,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Auto-save & restore draft fields for weak networks
     const draft = net
-        ? net.attachFormDraft(uploadForm, 'found_item', ['category', 'location', 'description'])
+        ? net.attachFormDraft(uploadForm, 'found_item', ['itemName', 'category', 'location', 'description'])
         : { restored: false, clear: () => {} };
 
     if (draft.restored && typeof showToast === 'function') {
@@ -135,10 +135,12 @@ document.addEventListener('DOMContentLoaded', () => {
         uploadForm.addEventListener('submit', async (e) => {
             e.preventDefault();
 
+            const itemNameInput = document.getElementById('itemName');
             const locationInput = document.getElementById('location');
             const categoryInput = document.getElementById('category');
             const descInput = document.getElementById('description');
 
+            const itemNameVal = itemNameInput ? (itemNameInput.value || '').trim() : '';
             const locationVal = (locationInput.value || '').trim();
             const categoryVal = (categoryInput.value || '').trim();
             const descVal = (descInput.value || '').trim();
@@ -158,9 +160,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 category: categoryVal,
                 description: descVal
             };
+            if (itemNameVal) {
+                fields.itemName = itemNameVal;
+            }
 
             const formData = new FormData();
             formData.append('image', selectedPhoto.file, selectedPhoto.file.name || 'found-item.jpg');
+            if (itemNameVal) {
+                formData.append('itemName', itemNameVal);
+            }
             formData.append('location', locationVal);
             formData.append('category', categoryVal);
             formData.append('description', descVal);

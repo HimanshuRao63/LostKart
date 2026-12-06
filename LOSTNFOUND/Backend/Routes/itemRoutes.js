@@ -207,6 +207,11 @@ router.get('/my-reports', verifyToken, async (req, res) => {
     }
 });
 
+// GET Shareable Open Graph preview page for an approved item (/api/items/share/:id)
+if (itemController.renderItemSharePage) {
+    router.get('/share/:id', itemController.renderItemSharePage);
+}
+
 // GET Public Items
 if (itemController.getItems) {
     router.get('/', itemController.getItems);

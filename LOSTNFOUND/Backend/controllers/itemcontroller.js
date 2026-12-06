@@ -7,10 +7,16 @@ const reportFoundItem = async (req, res) => {
     try {
         const { itemName, location, category, description, secretIdentifier } = req.body;
         const imagePath = resolveUploadedFileUrl(req.file);
+        const cleanItemName = String(itemName || '').trim().slice(0, 120);
+        const fallbackName = category
+            ? (String(category).toLowerCase() === 'stationary'
+                ? 'Stationery'
+                : String(category).charAt(0).toUpperCase() + String(category).slice(1))
+            : 'Found Item';
 
         const itemPayload = {
             status: 'found',
-            itemName: itemName || `${category ? category.charAt(0).toUpperCase() + category.slice(1) : 'Found Item'}`,
+            itemName: cleanItemName || fallbackName,
             location,
             category: category || 'other',
             description: description || '',
@@ -172,9 +178,102 @@ const claimItem = async (req, res) => {
     }
 };
 
+function escapeHtmlAttr(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+}
+
+const renderItemSharePage = async (req, res) => {
+    try {
+        const rawId = String(req.params.id || '').trim();
+        if (!/^[a-zA-Z0-9_-]{1,64}$/.test(rawId)) {
+            return res.redirect('/Inventory/inventory.html');
+        }
+
+        let item = null;
+        if (!isDbConnected()) {
+            const candidate = memoryStore.findItemById(rawId);
+            if (candidate && candidate.verificationStatus === 'approved' && candidate.isVisible !== false) {
+                const reporter = candidate.reportedBy ? memoryStore.findUserById(candidate.reportedBy) : null;
+                if (!reporter || !reporter.isBlocked) {
+                    item = candidate;
+                }
+            }
+        } else {
+            const mongoose = require('mongoose');
+            if (mongoose.Types.ObjectId.isValid(rawId)) {
+                const candidate = await Item.findOne({
+                    _id: rawId,
+                    verificationStatus: 'approved',
+                    isVisible: true
+                })
+                    .select('itemName category location status colour showImage imagePath reportedBy')
+                    .populate({ path: 'reportedBy', select: 'isBlocked' })
+                    .lean();
+                if (candidate && (!candidate.reportedBy || !candidate.reportedBy.isBlocked)) {
+                    item = candidate;
+                }
+            }
+        }
+
+        const targetUrl = `/Inventory/inventory.html?item=${encodeURIComponent(rawId)}`;
+        if (!item) {
+            return res.redirect('/Inventory/inventory.html');
+        }
+
+        const itemName = String(item.itemName || item.category || 'Reported Item').trim();
+        const statusLabel = item.status === 'lost' ? 'Lost' : 'Found';
+        const locationLabel = item.location ? ` near ${item.location}` : '';
+        const title = `${statusLabel} on LO$TKART: ${itemName}`;
+        const description = `${statusLabel} item${locationLabel}. Tap to view details or claim on LO$TKART.`;
+
+        const canShowPhoto =
+            item.showImage !== false &&
+            item.showImage !== 'false' &&
+            typeof item.imagePath === 'string' &&
+            /^https?:\/\//i.test(item.imagePath.trim());
+
+        const ogImageTags = canShowPhoto
+            ? `    <meta property="og:image" content="${escapeHtmlAttr(item.imagePath.trim())}">\n    <meta name="twitter:image" content="${escapeHtmlAttr(item.imagePath.trim())}">\n    <meta name="twitter:card" content="summary_large_image">`
+            : '    <meta name="twitter:card" content="summary">';
+
+        const safeTitle = escapeHtmlAttr(title);
+        const safeDesc = escapeHtmlAttr(description);
+        const safeTarget = escapeHtmlAttr(targetUrl);
+
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.status(200).send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${safeTitle}</title>
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="LO$TKART">
+    <meta property="og:title" content="${safeTitle}">
+    <meta property="og:description" content="${safeDesc}">
+${ogImageTags}
+    <meta http-equiv="refresh" content="0; url=${safeTarget}">
+</head>
+<body>
+    <p>Opening item on LO$TKART... <a href="${safeTarget}">Continue</a></p>
+    <script>window.location.replace(${JSON.stringify(targetUrl)});</script>
+</body>
+</html>`);
+    } catch (error) {
+        console.error('Error rendering item share page:', error);
+        return res.redirect('/Inventory/inventory.html');
+    }
+};
+
 module.exports = {
     reportFoundItem,
     reportLostItem,
     getItems,
-    claimItem
+    claimItem,
+    renderItemSharePage
 };

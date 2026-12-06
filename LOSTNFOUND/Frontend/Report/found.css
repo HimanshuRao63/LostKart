@@ -229,6 +229,17 @@ label {
     transition: background 0.2s ease, transform 0.2s ease;
 }
 
+.optional-tag {
+    font-weight: 500;
+    font-size: 0.85em;
+    color: #64748b;
+    margin-left: 4px;
+}
+
+[data-theme="dark"] .optional-tag {
+    color: #94a3b8;
+}
+
 .remove-photo-btn:hover {
     background: rgba(220, 38, 38, 0.16);
     transform: translateY(-1px);
