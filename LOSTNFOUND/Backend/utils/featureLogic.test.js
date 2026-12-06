@@ -5,7 +5,9 @@ const {
     computeWheelRefreshState,
     filterAndSortInventoryItems,
     formatRejectionReason,
-    normalizeDashboardRecord
+    normalizeDashboardRecord,
+    buildItemShareUrl,
+    filterAdminUsers
 } = require('./featureLogic');
 
 test('computePullToRefreshState ignores scrolled state, small accidental nudges, and diagonal swipes', () => {
@@ -161,3 +163,29 @@ test('normalizeDashboardRecord maps Claimed items alongside Found and Lost repor
     assert.equal(rejectedClaim.status, 'Rejected');
     assert.equal(rejectedClaim.rejectionReason, 'Unique marks did not match.');
 });
+
+test('buildItemShareUrl generates clean deep-link URLs for inventory items', () => {
+    assert.equal(
+        buildItemShareUrl('https://lostkart.in/', '/Inventory/inventory.html', '671000000000000000000001'),
+        'https://lostkart.in/Inventory/inventory.html?item=671000000000000000000001'
+    );
+    assert.equal(
+        buildItemShareUrl('https://lostkart.in', '/Inventory/inventory.html', ''),
+        'https://lostkart.in/Inventory/inventory.html'
+    );
+});
+
+test('filterAdminUsers filters by status and searches name, roll number, and email', () => {
+    const sampleUsers = [
+        { _id: '1', name: 'Aarav Sharma', rollNo: 'DU2024CS01', email: 'student@lostkart.in', isBlocked: false, role: 'user' },
+        { _id: '2', name: 'Priya Verma', rollNo: 'DU2024EC08', email: 'priya@lostkart.in', isBlocked: true, role: 'user' },
+        { _id: '3', name: 'Admin Desk', rollNo: 'ADMIN001', email: 'admin@lostkart.in', isBlocked: false, role: 'admin' }
+    ];
+
+    assert.equal(filterAdminUsers(sampleUsers, { status: 'all' }).length, 3);
+    assert.deepEqual(filterAdminUsers(sampleUsers, { status: 'blocked' }).map((u) => u._id), ['2']);
+    assert.deepEqual(filterAdminUsers(sampleUsers, { status: 'active' }).map((u) => u._id), ['1', '3']);
+    assert.deepEqual(filterAdminUsers(sampleUsers, { query: 'DU2024CS01' }).map((u) => u._id), ['1']);
+    assert.deepEqual(filterAdminUsers(sampleUsers, { query: 'priya ec08' }).map((u) => u._id), ['2']);
+});
+

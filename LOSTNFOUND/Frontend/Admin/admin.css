@@ -400,7 +400,7 @@ body.admin-body {
 /* KPI Grid — Clean Single-Elevation Bar */
 .kpi-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 14px;
 }
 
@@ -1162,7 +1162,7 @@ body.admin-body {
 
     .mobile-tab-bar {
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(4, minmax(0, 1fr));
         gap: 6px;
         padding: 5px;
         border-radius: 13px;
@@ -1396,6 +1396,136 @@ body.admin-body {
     .admin-modal-footer .action-btn {
         width: 100%;
         min-height: 44px;
+    }
+}
+
+/* =========================================================
+   USERS MANAGEMENT SECTION
+   ========================================================= */
+.users-toolbar-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.users-count-summary {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--admin-text-muted);
+    background: var(--admin-surface-muted);
+    border: 1px solid var(--admin-border);
+    padding: 6px 12px;
+    border-radius: 9px;
+    white-space: nowrap;
+}
+
+.user-identity {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.user-name-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.user-name-text {
+    font-weight: 700;
+    color: var(--admin-heading);
+    font-size: 0.92rem;
+}
+
+.user-sub-meta {
+    font-size: 0.8rem;
+    color: var(--admin-text-muted);
+    word-break: break-word;
+}
+
+.user-roll-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--admin-surface-muted);
+    border: 1px solid var(--admin-border-strong);
+    color: var(--admin-heading);
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+}
+
+.user-role-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(24, 91, 158, 0.14);
+    color: var(--admin-accent);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+[data-theme="dark"] .user-role-tag {
+    background: rgba(255, 204, 0, 0.18);
+    color: var(--admin-gold);
+}
+
+.user-status-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+}
+
+.user-blocked-reason {
+    font-size: 0.76rem;
+    color: var(--admin-text-muted);
+    max-width: 240px;
+    line-height: 1.35;
+}
+
+.user-protected-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--admin-text-muted);
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--admin-surface-muted);
+    border: 1px dashed var(--admin-border-strong);
+}
+
+.user-row-blocked {
+    background: rgba(225, 29, 72, 0.04);
+}
+
+[data-theme="dark"] .user-row-blocked {
+    background: rgba(248, 113, 113, 0.06);
+}
+
+@media (max-width: 1180px) {
+    .kpi-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 820px) {
+    .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .users-toolbar-right {
+        width: 100%;
+        justify-content: space-between;
     }
 }
 

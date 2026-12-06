@@ -210,4 +210,26 @@ test('memoryStore manages handover sessions, chat messages, contact opt-in, PIN 
     assert.equal(adminClaims[0].handoverStatus, 'completed');
 });
 
+test('memoryStore.getAllUsers returns sanitized users with roll numbers and tracks block/unblock state', () => {
+    const store = createMemoryStore({ seed: true });
+    const allUsers = store.getAllUsers();
+    assert.ok(allUsers.length >= 3);
+    for (const u of allUsers) {
+        assert.equal(u.password, undefined);
+        assert.equal(u.resetCodeHash, undefined);
+        assert.ok(u.name);
+        assert.ok(u.rollNo);
+    }
+
+    const student = allUsers.find((u) => u.email === 'student@lostkart.in');
+    assert.ok(student);
+    const blocked = store.updateUser(student._id, { isBlocked: true, blockReason: 'Spam' });
+    assert.equal(blocked.isBlocked, true);
+    assert.equal(blocked.blockReason, 'Spam');
+
+    const unblocked = store.updateUser(student._id, { isBlocked: false, blockReason: '' });
+    assert.equal(unblocked.isBlocked, false);
+    assert.equal(unblocked.blockReason, '');
+});
+
 

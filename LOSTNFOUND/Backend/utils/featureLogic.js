@@ -193,6 +193,47 @@ function normalizeDashboardRecord(item) {
     };
 }
 
+function buildItemShareUrl(origin, pathname, itemId) {
+    const cleanOrigin = String(origin || '').replace(/\/+$/, '');
+    const cleanPath = String(pathname || '/Inventory/inventory.html');
+    const cleanId = String(itemId || '').trim();
+    if (!cleanId) return `${cleanOrigin}${cleanPath}`;
+    return `${cleanOrigin}${cleanPath}?item=${encodeURIComponent(cleanId)}`;
+}
+
+function filterAdminUsers(users, { status = 'all', query = '' } = {}) {
+    if (!Array.isArray(users)) return [];
+    const normalizedStatus = String(status || 'all').trim().toLowerCase();
+    const tokens = String(query || '')
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+
+    return users.filter((u) => {
+        if (!u || typeof u !== 'object') return false;
+        const isBlocked = Boolean(u.isBlocked);
+        if (normalizedStatus === 'blocked' && !isBlocked) return false;
+        if (normalizedStatus === 'active' && isBlocked) return false;
+
+        if (tokens.length === 0) return true;
+        const haystack = [
+            u.name,
+            u.rollNo || u.rollno,
+            u.email,
+            u.course,
+            u.phone || u.mobile,
+            u.role,
+            isBlocked ? 'blocked' : 'active'
+        ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+
+        return tokens.every((token) => haystack.includes(token));
+    });
+}
+
 module.exports = {
     DEFAULT_PULL_DEADZONE,
     DEFAULT_PULL_DAMPING,
@@ -206,5 +247,7 @@ module.exports = {
     normalizeCategoryName,
     filterAndSortInventoryItems,
     formatRejectionReason,
-    normalizeDashboardRecord
+    normalizeDashboardRecord,
+    buildItemShareUrl,
+    filterAdminUsers
 };

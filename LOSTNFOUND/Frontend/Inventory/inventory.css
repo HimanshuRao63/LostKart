@@ -408,7 +408,8 @@ body {
 ========================================================= */
 .item-image {
     width: 100%;
-    height: 150px;
+    aspect-ratio: 4 / 3;
+    height: auto;
     background: rgba(0, 31, 63, 0.04);
     display: flex;
     justify-content: center;
@@ -421,6 +422,7 @@ body {
     width: 100%;
     height: 100%;
     object-fit: cover;
+    object-position: center;
     transition: transform 0.3s ease;
 }
 
@@ -573,7 +575,8 @@ body {
     }
 
     .item-image {
-        height: 110px;
+        aspect-ratio: 4 / 3;
+        height: auto;
     }
 
     .item-info {
@@ -664,8 +667,10 @@ body {
 
 .modal-image-wrapper {
     width: 100%;
-    height: 220px;
-    background: rgba(0, 31, 63, 0.04);
+    aspect-ratio: 4 / 3;
+    height: auto;
+    max-height: 360px;
+    background: #f1f5f9;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -676,7 +681,8 @@ body {
 .modal-image-wrapper img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
+    object-position: center;
 }
 
 .modal-body {
@@ -753,6 +759,51 @@ body {
     word-break: break-word;
 }
 
+.modal-action-row {
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+    width: 100%;
+}
+
+.modal-action-row .claim-btn {
+    flex: 1;
+    width: auto;
+}
+
+.share-item-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 13px 18px;
+    border-radius: 12px;
+    border: 1.5px solid var(--color-border-subtle);
+    background: #f8fafc;
+    color: var(--color-navy-700);
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    font-size: 0.92rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.22s ease;
+}
+
+.share-item-btn.share-full-width {
+    width: 100%;
+}
+
+.share-item-btn:hover {
+    background: rgba(24, 91, 158, 0.1);
+    border-color: var(--color-blue-accent);
+    color: var(--color-navy-900);
+    transform: translateY(-2px);
+}
+
+.share-item-btn:active {
+    transform: translateY(1px);
+}
+
 .claim-btn {
     width: 100%;
     padding: 13px 20px;
@@ -779,9 +830,36 @@ body {
     transform: translateY(1px);
 }
 
+@media (max-width: 480px) {
+    .modal-action-row {
+        flex-direction: column;
+    }
+
+    .modal-action-row .claim-btn,
+    .share-item-btn {
+        width: 100%;
+    }
+}
+
 /* =========================================================
-   DARK MODE FIX FOR MODAL CLOSE BUTTON
+   DARK MODE FIX FOR MODAL ELEMENTS
 ========================================================= */
+[data-theme="dark"] .modal-image-wrapper {
+    background: #0f172a !important;
+}
+
+[data-theme="dark"] .share-item-btn {
+    background: #1e293b !important;
+    color: #e2e8f0 !important;
+    border-color: rgba(255, 255, 255, 0.18) !important;
+}
+
+[data-theme="dark"] .share-item-btn:hover {
+    background: rgba(255, 204, 0, 0.14) !important;
+    border-color: var(--color-gold) !important;
+    color: var(--color-gold) !important;
+}
+
 [data-theme="dark"] .modal-close-btn {
     background: #1e293b !important;
     color: #e2e8f0 !important;
