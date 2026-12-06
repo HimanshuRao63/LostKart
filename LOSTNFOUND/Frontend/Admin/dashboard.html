@@ -92,6 +92,12 @@
                             <span class="sidebar-count tabular-num" id="sideAllCount">0</span>
                         </button>
                     </li>
+                    <li>
+                        <button type="button" class="sidebar-nav-btn" id="tab-users-btn" data-tab="users-section">
+                            <span class="sidebar-nav-label"><i class="fa-solid fa-users"></i> Users</span>
+                            <span class="sidebar-count tabular-num" id="sideUsersCount">0</span>
+                        </button>
+                    </li>
                 </ul>
             </nav>
 
@@ -118,6 +124,10 @@
             <button type="button" class="mobile-tab-btn" data-tab="all-section">
                 <span>All</span>
                 <span class="mobile-tab-count tabular-num" id="mobAllCount">0</span>
+            </button>
+            <button type="button" class="mobile-tab-btn" data-tab="users-section">
+                <span>Users</span>
+                <span class="mobile-tab-count tabular-num" id="mobUsersCount">0</span>
             </button>
         </nav>
 
@@ -155,6 +165,11 @@
                     <span class="kpi-label">Total Records</span>
                     <span class="kpi-value tabular-num" id="kpiTotal">0</span>
                     <span class="kpi-meta">All reports tracked</span>
+                </button>
+                <button type="button" class="kpi-tile" data-jump-tab="users-section">
+                    <span class="kpi-label">Registered Users</span>
+                    <span class="kpi-value tabular-num" id="kpiUsers">0</span>
+                    <span class="kpi-meta" id="kpiUsersMeta">0 blocked</span>
                 </button>
             </section>
 
@@ -207,6 +222,25 @@
                     </div>
                 </div>
                 <div id="allItemsContainer"></div>
+            </section>
+
+            <!-- SECTION 4: REGISTERED USERS -->
+            <section id="users-section" class="panel-surface section-hidden" aria-label="Registered users management">
+                <div class="panel-toolbar">
+                    <div class="search-box">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                        <input type="search" id="usersSearch" class="search-input" placeholder="Search users by name, roll number, or email..." aria-label="Search registered users">
+                    </div>
+                    <div class="users-toolbar-right">
+                        <span class="users-count-summary tabular-num" id="usersCountSummary">Total: 0</span>
+                        <div class="filter-group" role="tablist" aria-label="Filter users by status">
+                            <button type="button" class="filter-tab-btn active" data-users-filter="all">All</button>
+                            <button type="button" class="filter-tab-btn" data-users-filter="active">Active</button>
+                            <button type="button" class="filter-tab-btn" data-users-filter="blocked">Blocked</button>
+                        </div>
+                    </div>
+                </div>
+                <div id="usersContainer"></div>
             </section>
         </main>
     </div>

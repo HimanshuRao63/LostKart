@@ -87,8 +87,8 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
         │   └── forgot-password.js                # Handles /api/auth/forgot-password & /api/auth/reset-password flow
         ├── Inventory/
         │   ├── inventory.html                    # Public approved-items catalog, item detail modal & ownership claim modal
-        │   ├── inventory.js                      # Fetches /api/items, category/date filters, claim submission + offline queue
-        │   └── inventory.css                     # Inventory page stylesheet
+        │   ├── inventory.js                      # Fetches /api/items, search/category/date filters, Share + ?item= deep-link, claim submission + offline queue
+        │   └── inventory.css                     # Inventory page stylesheet (4:3 card & uncropped modal ratios)
         ├── Report/
         │   ├── found.html                        # Found item submission form (required photo + category/location/description)
         │   ├── founditem.js                      # Camera/gallery picker, Canvas JPEG compression, drafts & /api/items/found submit
@@ -97,8 +97,8 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
         │   ├── lostitem.js                       # Camera/gallery picker, JPEG compression, drafts & /api/items/lost submit
         │   └── Lost.css                          # Lost report form stylesheet
         └── Admin/
-            ├── dashboard.html                    # Admin console UI with inline JWT role guard, tabs, action modal & lightbox
-            ├── admin.js                          # Moderation queue, claims verification, all listings, visibility & delete actions
+            ├── dashboard.html                    # Admin console UI with inline JWT role guard, 4 tabs (Pending/Claims/All/Users), action modal & lightbox
+            ├── admin.js                          # Moderation queue, claims verification, all listings, registered users list & block/unblock actions
             └── admin.css                         # Admin console stylesheet
 ```
 
@@ -120,10 +120,10 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 | `/login/login.html` | Public | Redirects `admin` -> `../Admin/dashboard.html`, `user` -> `../homepage/index.html` |
 | `/login/register.html` | Public | Student signup (inline script) |
 | `/login/forgot-password.html` | Public | 2-step email+rollNo reset code flow |
-| `/Inventory/inventory.html` | Public browse | Supports `?category=<cat>`; claiming requires `localStorage.token` |
+| `/Inventory/inventory.html` | Public browse | Supports `?category=<cat>`, `?q=<query>`, and `?item=<id>` share deep-link; claiming requires `localStorage.token` |
 | `/Report/found.html` | `authGuard.js` | Report a found item (photo required) |
 | `/Report/Lost.html` | `authGuard.js` | Report a lost item (photo optional) |
-| `/Admin/dashboard.html` | `authGuard.js` + inline admin check | Admin moderation & ownership claim console |
+| `/Admin/dashboard.html` | `authGuard.js` + inline admin check | Admin moderation, ownership claims, and user block/unblock console |
 | `/*` (non-API unmatched) | Public | Serves `/404.html` |
 
 ### Backend API Endpoints
@@ -148,7 +148,8 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 | `PATCH /api/admin/items/:id/moderate` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#moderateItem` |
 | `PATCH /api/admin/items/:id/visibility` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#toggleItemVisibility` |
 | `DELETE /api/admin/items/:id` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#deleteItem` |
-| `PATCH /api/admin/users/:id/block` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#setUserBlockStatus` |
+| `GET /api/admin/users` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#getAllUsers` (returns total user count + sanitized user directory with name, rollNo, block status) |
+| `PATCH /api/admin/users/:id/block` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#setUserBlockStatus` (blocks/unblocks non-admin user; hides reported items when blocked) |
 | `GET /api/admin/claims` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#getClaims` |
 | `PATCH /api/admin/claims/:claimId/decide` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#decideClaim` (provisions Handover + Resend emails on `'verified'`) |
 | `GET /api/handovers` | `verifyToken` | `controllers/handovercontroller.js#listMyHandovers` |
@@ -236,7 +237,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 - `Report/Lost.html` -> `theme.js`, `authGuard.js`, `toast.js`, `networkForm.js`, `lostitem.js`
 - `Report/lostitem.js` -> `window.LostKartNet`, `window.showToast` -> `POST /api/items/lost`
 - `Admin/dashboard.html` -> `authGuard.js`, `theme.js`, `toast.js`, `networkForm.js`, `admin.js` *(inline JWT admin check mirrors `utils/authRedirect.js`)*
-- `Admin/admin.js` -> `window.LostKartNet`, `window.showToast` -> `/api/admin/*` (items, moderation, visibility, delete, claims)
+- `Admin/admin.js` -> `window.LostKartNet`, `window.showToast` -> `/api/admin/*` (items, moderation, visibility, delete, claims, users, block/unblock)
 - `homepage/js/networkForm.js` -> *(browser mirror of `Backend/utils/networkQueueLogic.js`)*
 
 ---

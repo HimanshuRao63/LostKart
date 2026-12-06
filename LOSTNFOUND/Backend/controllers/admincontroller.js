@@ -117,23 +117,66 @@ exports.deleteItem = async (req, res) => {
     }
 };
 
-// 6. Block or Unblock a user
+// 6. Get all registered users with total count
+exports.getAllUsers = async (req, res) => {
+    try {
+        if (!isDbConnected()) {
+            const users = memoryStore.getAllUsers();
+            return res.status(200).json({
+                totalUsers: users.length,
+                users
+            });
+        }
+
+        const users = await User.find()
+            .select('-password -resetCodeHash -resetCodeExpires -resetCodeAttempts')
+            .sort({ createdAt: -1 })
+            .lean();
+
+        res.status(200).json({
+            totalUsers: users.length,
+            users
+        });
+    } catch (err) {
+        console.error("GET ALL USERS ERROR:", err);
+        res.status(500).json({ error: err.message });
+    }
+};
+
+// 7. Block or Unblock a user
 exports.setUserBlockStatus = async (req, res) => {
     try {
-        const { isBlocked, blockReason } = req.body;
+        const shouldBlock = Boolean(req.body && req.body.isBlocked);
+        const cleanReason = shouldBlock
+            ? String((req.body && req.body.blockReason) || '').trim().slice(0, 300)
+            : '';
+
+        if (req.user && String(req.user.id) === String(req.params.id)) {
+            return res.status(400).json({ message: "You cannot change the block status of your own account." });
+        }
+
+        const existingUser = isDbConnected()
+            ? await User.findById(req.params.id).select('role isBlocked')
+            : memoryStore.findUserById(req.params.id);
+
+        if (!existingUser) {
+            return res.status(404).json({ message: "User not found." });
+        }
+
+        if (shouldBlock && existingUser.role === 'admin') {
+            return res.status(400).json({ message: "Admin accounts cannot be blocked." });
+        }
+
         const user = isDbConnected()
             ? await User.findByIdAndUpdate(
                 req.params.id,
-                { isBlocked, blockReason: blockReason || '' },
+                { isBlocked: shouldBlock, blockReason: cleanReason },
                 { new: true }
-            )
-            : memoryStore.updateUser(req.params.id, { isBlocked, blockReason: blockReason || '' });
+            ).select('-password -resetCodeHash -resetCodeExpires -resetCodeAttempts')
+            : memoryStore.updateUser(req.params.id, { isBlocked: shouldBlock, blockReason: cleanReason });
 
         // Hide all items reported by this user if blocked
-        if (!user) {
-            return res.status(404).json({ message: "User not found." });
-        }
-        if (isBlocked) {
+        if (shouldBlock) {
             if (isDbConnected()) {
                 await Item.updateMany({ reportedBy: user._id }, { isVisible: false });
             } else {
@@ -142,7 +185,7 @@ exports.setUserBlockStatus = async (req, res) => {
         }
 
         res.status(200).json({
-            message: `User ${isBlocked ? 'blocked' : 'unblocked'} successfully`,
+            message: `User ${shouldBlock ? 'blocked' : 'unblocked'} successfully`,
             user
         });
     } catch (err) {

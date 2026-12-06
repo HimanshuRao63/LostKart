@@ -15,13 +15,16 @@ const adminState = {
     pendingItems: [],
     claims: [],
     allItems: [],
+    users: [],
     filters: {
         pending: 'all',
         pendingQuery: '',
         claims: 'all',
         claimsQuery: '',
         all: 'all',
-        allQuery: ''
+        allQuery: '',
+        users: 'all',
+        usersQuery: ''
     }
 };
 
@@ -139,6 +142,10 @@ const TAB_COPY = {
     'all-section': {
         title: 'All Campus Listings',
         subtitle: 'Manage visibility and cleanup across all reported lost and found items.'
+    },
+    'users-section': {
+        title: 'Registered Users',
+        subtitle: 'View total registered accounts with name and roll number, and block or unblock users.'
     }
 };
 
@@ -146,7 +153,7 @@ function switchTab(tabId) {
     if (!TAB_COPY[tabId]) return;
     adminState.activeTab = tabId;
 
-    ['pending-section', 'claims-section', 'all-section'].forEach((id) => {
+    ['pending-section', 'claims-section', 'all-section', 'users-section'].forEach((id) => {
         const section = document.getElementById(id);
         if (section) section.classList.toggle('section-hidden', id !== tabId);
     });
@@ -169,6 +176,9 @@ function updateSummaryCounters() {
         (i) => i.verificationStatus === 'approved' && i.isVisible !== false
     ).length;
     const totalCount = adminState.allItems.length;
+    const totalUsersCount = adminState.users.length;
+    const blockedUsersCount = adminState.users.filter((u) => Boolean(u.isBlocked)).length;
+    const activeUsersCount = totalUsersCount - blockedUsersCount;
 
     const setText = (id, val) => {
         const el = document.getElementById(id);
@@ -179,14 +189,23 @@ function updateSummaryCounters() {
     setText('kpiOpenClaims', openClaimsCount);
     setText('kpiVisible', visibleCount);
     setText('kpiTotal', totalCount);
+    setText('kpiUsers', totalUsersCount);
+    setText('kpiUsersMeta', blockedUsersCount === 1 ? '1 blocked' : `${blockedUsersCount} blocked`);
 
     setText('sidePendingCount', pendingCount);
     setText('sideClaimsCount', totalClaimsCount);
     setText('sideAllCount', totalCount);
+    setText('sideUsersCount', totalUsersCount);
 
     setText('mobPendingCount', pendingCount);
     setText('mobClaimsCount', totalClaimsCount);
     setText('mobAllCount', totalCount);
+    setText('mobUsersCount', totalUsersCount);
+
+    setText(
+        'usersCountSummary',
+        `Total: ${totalUsersCount} · Active: ${activeUsersCount} · Blocked: ${blockedUsersCount}`
+    );
 }
 
 /* =========================================================
@@ -211,32 +230,41 @@ async function loadAllAdminData(showSpinner = false) {
     if (adminState.pendingItems.length === 0) renderSkeleton('pendingContainer');
     if (adminState.claims.length === 0) renderSkeleton('claimsContainer');
     if (adminState.allItems.length === 0) renderSkeleton('allItemsContainer');
+    if (adminState.users.length === 0) renderSkeleton('usersContainer');
 
     try {
-        const [pendingRes, claimsRes, allRes] = await Promise.all([
+        const [pendingRes, claimsRes, allRes, usersRes] = await Promise.all([
             adminFetch('/items/pending'),
             adminFetch('/claims'),
-            adminFetch('/items')
+            adminFetch('/items'),
+            adminFetch('/users')
         ]);
 
-        if (!pendingRes.ok || !claimsRes.ok || !allRes.ok) {
+        if (!pendingRes.ok || !claimsRes.ok || !allRes.ok || !usersRes.ok) {
             throw new Error('Failed to load one or more admin lists.');
         }
 
-        const [pendingData, claimsData, allData] = await Promise.all([
+        const [pendingData, claimsData, allData, usersData] = await Promise.all([
             pendingRes.json(),
             claimsRes.json(),
-            allRes.json()
+            allRes.json(),
+            usersRes.json()
         ]);
 
         adminState.pendingItems = Array.isArray(pendingData) ? pendingData : [];
         adminState.claims = Array.isArray(claimsData) ? claimsData : [];
         adminState.allItems = Array.isArray(allData) ? allData : [];
+        adminState.users = Array.isArray(usersData)
+            ? usersData
+            : Array.isArray(usersData && usersData.users)
+              ? usersData.users
+              : [];
 
         updateSummaryCounters();
         renderPendingItems();
         renderClaims();
         renderAllItems();
+        renderUsers();
     } catch (err) {
         if (err && err.message === 'AUTH_EXPIRED') return;
         console.error('Admin load error:', err);
@@ -247,7 +275,7 @@ async function loadAllAdminData(showSpinner = false) {
                 <p>Check your connection and click Refresh to try again.</p>
             </div>
         `;
-        ['pendingContainer', 'claimsContainer', 'allItemsContainer'].forEach((id) => {
+        ['pendingContainer', 'claimsContainer', 'allItemsContainer', 'usersContainer'].forEach((id) => {
             const el = document.getElementById(id);
             if (el) el.innerHTML = errMarkup;
         });
@@ -666,6 +694,136 @@ function renderAllItems() {
 }
 
 /* =========================================================
+   RENDER: 4. REGISTERED USERS MANAGEMENT
+   ========================================================= */
+function renderUsers() {
+    const container = document.getElementById('usersContainer');
+    if (!container) return;
+
+    const statusFilter = adminState.filters.users;
+    const tokens = adminState.filters.usersQuery
+        .trim()
+        .toLowerCase()
+        .split(/\s+/)
+        .filter(Boolean);
+
+    const filtered = adminState.users.filter((user) => {
+        const isBlocked = Boolean(user.isBlocked);
+        if (statusFilter === 'blocked' && !isBlocked) return false;
+        if (statusFilter === 'active' && isBlocked) return false;
+
+        if (tokens.length === 0) return true;
+        const haystack = [
+            user.name,
+            user.rollNo || user.rollno,
+            user.email,
+            user.course,
+            user.phone || user.mobile,
+            user.role,
+            isBlocked ? 'blocked' : 'active'
+        ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+
+        return tokens.every((t) => haystack.includes(t));
+    });
+
+    if (filtered.length === 0) {
+        container.innerHTML = `
+            <div class="admin-empty">
+                <i class="fa-solid fa-users-slash"></i>
+                <h3>${adminState.users.length === 0 ? 'No registered users yet' : 'No matching users'}</h3>
+                <p>${
+                    adminState.users.length === 0
+                        ? 'Registered campus users will appear here automatically.'
+                        : 'Try clearing your search or status filter.'
+                }</p>
+            </div>
+        `;
+        return;
+    }
+
+    const rows = filtered
+        .map((user) => {
+            const name = escapeHtml(user.name || 'Unnamed User');
+            const rollNo = escapeHtml(user.rollNo || user.rollno || 'N/A');
+            const email = escapeHtml(user.email || '');
+            const course = escapeHtml(user.course || '');
+            const isBlocked = Boolean(user.isBlocked);
+            const isAdmin = String(user.role || '').toLowerCase() === 'admin';
+            const blockReason = escapeHtml(user.blockReason || '');
+
+            const statusBadge = isBlocked
+                ? '<span class="status-badge status-rejected"><i class="fa-solid fa-ban"></i> Blocked</span>'
+                : '<span class="status-badge status-approved"><i class="fa-solid fa-circle-check"></i> Active</span>';
+
+            const roleTag = isAdmin
+                ? '<span class="user-role-tag">Admin</span>'
+                : '';
+
+            const actionControl = isAdmin
+                ? '<span class="user-protected-label"><i class="fa-solid fa-shield-halved"></i> Protected Admin</span>'
+                : isBlocked
+                  ? `<button type="button" class="action-btn action-btn-approve" data-user-block-id="${escapeHtml(user._id)}" data-next-blocked="false" data-user-name="${name}" data-user-roll="${rollNo}">
+                        <i class="fa-solid fa-unlock"></i> Unblock User
+                     </button>`
+                  : `<button type="button" class="action-btn action-btn-danger" data-user-block-id="${escapeHtml(user._id)}" data-next-blocked="true" data-user-name="${name}" data-user-roll="${rollNo}">
+                        <i class="fa-solid fa-user-slash"></i> Block User
+                     </button>`;
+
+            return `
+                <tr class="${isBlocked ? 'user-row-blocked' : ''}">
+                    <td data-label="User">
+                        <div class="user-identity">
+                            <div class="user-name-line">
+                                <span class="user-name-text">${name}</span>
+                                ${roleTag}
+                            </div>
+                            ${email ? `<div class="user-sub-meta">${email}${course ? ` &middot; ${course}` : ''}</div>` : ''}
+                        </div>
+                    </td>
+                    <td data-label="Roll Number">
+                        <span class="user-roll-badge tabular-num">${rollNo}</span>
+                    </td>
+                    <td data-label="Status">
+                        <div class="user-status-cell">
+                            ${statusBadge}
+                            ${isBlocked && blockReason ? `<div class="user-blocked-reason">Reason: ${blockReason}</div>` : ''}
+                        </div>
+                    </td>
+                    <td data-label="Joined">
+                        <span class="meta-line tabular-num">${formatDate(user.createdAt)}</span>
+                    </td>
+                    <td data-label="Actions">
+                        <div class="action-stack">
+                            ${actionControl}
+                        </div>
+                    </td>
+                </tr>
+            `;
+        })
+        .join('');
+
+    container.innerHTML = `
+        <div class="admin-table-wrap">
+            <table class="admin-table">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Roll Number</th>
+                        <th>Status</th>
+                        <th>Joined</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>
+    `;
+}
+
+/* =========================================================
    ACCESSIBLE IN-APP MODAL & LIGHTBOX
    ========================================================= */
 function openActionModal(config) {
@@ -687,9 +845,10 @@ function openActionModal(config) {
     confirmBtn.className = `action-btn ${config.danger ? 'action-btn-danger' : 'action-btn-approve'}`;
     confirmBtn.disabled = false;
 
-    if (config.requireReason) {
+    const shouldShowReason = Boolean(config.requireReason || config.showReason);
+    if (shouldShowReason) {
         reasonWrap.classList.remove('section-hidden');
-        reasonLabel.textContent = config.reasonLabel || 'Reason (required)';
+        reasonLabel.textContent = config.reasonLabel || (config.requireReason ? 'Reason (required)' : 'Reason (optional)');
         reasonInput.value = '';
         reasonInput.placeholder = config.reasonPlaceholder || 'Enter a clear reason...';
         presetsWrap.innerHTML = (config.presets || [])
@@ -702,7 +861,7 @@ function openActionModal(config) {
     }
 
     backdrop.classList.add('open');
-    if (config.requireReason) {
+    if (shouldShowReason) {
         setTimeout(() => reasonInput.focus(), 50);
     } else {
         setTimeout(() => confirmBtn.focus(), 50);
@@ -818,6 +977,29 @@ async function executeDeleteItem(id) {
     }
 }
 
+async function executeToggleUserBlock(userId, isBlocked, blockReason = '') {
+    try {
+        const res = await adminFetch(`/users/${userId}/block`, {
+            method: 'PATCH',
+            body: JSON.stringify({ isBlocked, blockReason })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+            notify(
+                data.message || (isBlocked ? 'User blocked successfully.' : 'User unblocked successfully.'),
+                'success'
+            );
+            await loadAllAdminData();
+        } else {
+            notify(data.message || data.error || 'Could not update user status.', 'error');
+        }
+    } catch (err) {
+        if (err && err.message === 'AUTH_EXPIRED') return;
+        console.error('Block user error:', err);
+        notify('Network error while updating user status.', 'error');
+    }
+}
+
 /* =========================================================
    EVENT DELEGATION & INITIALIZATION
    ========================================================= */
@@ -860,6 +1042,13 @@ document.addEventListener('DOMContentLoaded', () => {
             renderAllItems();
         });
     }
+    const usersSearch = document.getElementById('usersSearch');
+    if (usersSearch) {
+        usersSearch.addEventListener('input', (e) => {
+            adminState.filters.usersQuery = e.target.value;
+            renderUsers();
+        });
+    }
 
     // Filter buttons
     document.querySelectorAll('[data-pending-filter]').forEach((btn) => {
@@ -881,6 +1070,13 @@ document.addEventListener('DOMContentLoaded', () => {
             adminState.filters.all = btn.getAttribute('data-all-filter');
             document.querySelectorAll('[data-all-filter]').forEach((b) => b.classList.toggle('active', b === btn));
             renderAllItems();
+        });
+    });
+    document.querySelectorAll('[data-users-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            adminState.filters.users = btn.getAttribute('data-users-filter');
+            document.querySelectorAll('[data-users-filter]').forEach((b) => b.classList.toggle('active', b === btn));
+            renderUsers();
         });
     });
 
@@ -977,6 +1173,40 @@ document.addEventListener('DOMContentLoaded', () => {
                 requireReason: false,
                 onConfirm: () => executeDeleteItem(id)
             });
+            return;
+        }
+
+        const userBlockBtn = e.target.closest('[data-user-block-id]');
+        if (userBlockBtn) {
+            const userId = userBlockBtn.getAttribute('data-user-block-id');
+            const nextBlocked = userBlockBtn.getAttribute('data-next-blocked') === 'true';
+            const userName = userBlockBtn.getAttribute('data-user-name') || 'this user';
+            const userRoll = userBlockBtn.getAttribute('data-user-roll') || '';
+            const label = userRoll && userRoll !== 'N/A' ? `${userName} (${userRoll})` : userName;
+
+            if (nextBlocked) {
+                openActionModal({
+                    title: 'Block User Account',
+                    message: `Block ${label}? They will no longer be able to log in and their active listings will be hidden from public inventory.`,
+                    confirmText: 'Block User',
+                    danger: true,
+                    showReason: true,
+                    requireReason: false,
+                    reasonLabel: 'Block Reason (optional)',
+                    reasonPlaceholder: 'e.g., Spam reports, false claim, or policy violation...',
+                    presets: ['Spam reports', 'False ownership claim', 'Policy violation', 'Abusive behavior'],
+                    onConfirm: (reason) => executeToggleUserBlock(userId, true, reason)
+                });
+            } else {
+                openActionModal({
+                    title: 'Unblock User Account',
+                    message: `Restore access for ${label}? They will be able to sign in and use LO$TKART again.`,
+                    confirmText: 'Unblock User',
+                    danger: false,
+                    requireReason: false,
+                    onConfirm: () => executeToggleUserBlock(userId, false, '')
+                });
+            }
             return;
         }
 

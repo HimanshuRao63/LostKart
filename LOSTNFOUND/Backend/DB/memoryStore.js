@@ -198,7 +198,13 @@ function createMemoryStore({ seed = true } = {}) {
 
     function sanitizeUser(user) {
         if (!user) return null;
-        const { password, ...safe } = user;
+        const {
+            password,
+            resetCodeHash,
+            resetCodeExpires,
+            resetCodeAttempts,
+            ...safe
+        } = user;
         return { ...safe };
     }
 
@@ -232,6 +238,13 @@ function createMemoryStore({ seed = true } = {}) {
 
         getSafeUserById(id) {
             return sanitizeUser(this.findUserById(id));
+        },
+
+        getAllUsers() {
+            return users
+                .slice()
+                .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+                .map((u) => sanitizeUser(u));
         },
 
         createUser({ name, rollNo, phone, email, password, course = '', role = 'user' }) {

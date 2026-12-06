@@ -12,6 +12,7 @@ const {
     moderateItem,
     toggleItemVisibility,
     deleteItem,
+    getAllUsers,
     setUserBlockStatus,
     getClaims,
     decideClaim
@@ -42,6 +43,9 @@ router.delete('/items/:id', deleteItem);
 // ==========================================
 // 2. USER MANAGEMENT & RESTRICTIONS
 // ==========================================
+
+// GET all registered users (with total count, name, roll number, block status)
+router.get('/users', getAllUsers);
 
 // PATCH block or unblock a user (also hides all their posts if blocked)
 router.patch('/users/:id/block', setUserBlockStatus);

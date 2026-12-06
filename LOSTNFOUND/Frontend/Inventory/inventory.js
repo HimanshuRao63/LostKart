@@ -27,6 +27,7 @@ async function fetchItems() {
         const urlParams = new URLSearchParams(window.location.search);
         const requestedCategory = (urlParams.get('category') || 'all').toLowerCase();
         const requestedQuery = (urlParams.get('q') || '').trim();
+        const requestedItemId = (urlParams.get('item') || '').trim();
 
         const searchInput = document.getElementById('inventorySearchInput');
         if (requestedQuery && searchInput) {
@@ -40,6 +41,10 @@ async function fetchItems() {
         });
 
         filterByCategory(requestedCategory, matchingBtn);
+
+        if (requestedItemId && allItems.some((item) => String(item._id) === requestedItemId)) {
+            openItemModal(requestedItemId);
+        }
     };
 
     try {
@@ -256,14 +261,26 @@ function openItemModal(itemId) {
 
     const actionContainer = document.getElementById('modalActionContainer');
     if (actionContainer) {
+        const safeId = escapeHtml(String(item._id));
         if (item.status === 'found') {
             actionContainer.innerHTML = `
-    <button class="claim-btn" onclick="openClaimModal('${item._id}')">
-        <i class="fa-solid fa-shield-halved me-1"></i> Claim This Item
-    </button>
+    <div class="modal-action-row">
+        <button type="button" class="claim-btn" onclick="openClaimModal('${safeId}')">
+            <i class="fa-solid fa-shield-halved me-1"></i> Claim This Item
+        </button>
+        <button type="button" class="share-item-btn" id="modalShareBtn" onclick="shareItem('${safeId}')" aria-label="Share this item">
+            <i class="fa-solid fa-share-nodes"></i> <span>Share</span>
+        </button>
+    </div>
 `;
         } else {
-            actionContainer.innerHTML = '';
+            actionContainer.innerHTML = `
+    <div class="modal-action-row">
+        <button type="button" class="share-item-btn share-full-width" id="modalShareBtn" onclick="shareItem('${safeId}')" aria-label="Share this item">
+            <i class="fa-solid fa-share-nodes"></i> <span>Share This Item</span>
+        </button>
+    </div>
+`;
         }
     }
 
@@ -271,9 +288,88 @@ function openItemModal(itemId) {
     if (overlay) overlay.classList.add('active');
 }
 
+async function copyShareTextFallback(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch (_) {
+            // Fall through to legacy execCommand copy
+        }
+    }
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        document.body.appendChild(ta);
+        ta.select();
+        const copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return copied;
+    } catch (_) {
+        return false;
+    }
+}
+
+async function shareItem(itemId) {
+    const item = allItems.find((i) => String(i._id) === String(itemId));
+    if (!item) return;
+
+    const itemName = item.itemName || item.title || item.category || 'Reported Item';
+    const statusLabel = item.status === 'lost' ? 'Lost' : 'Found';
+    const locationLabel = item.location ? ` near ${item.location}` : '';
+    const shareUrl = `${window.location.origin}${window.location.pathname}?item=${encodeURIComponent(String(item._id))}`;
+    const shareText = `${statusLabel} on LO$TKART: ${itemName}${locationLabel}`;
+
+    const shareBtn = document.getElementById('modalShareBtn');
+    const flashSharedState = (label) => {
+        if (!shareBtn) return;
+        const originalHtml = shareBtn.innerHTML;
+        shareBtn.innerHTML = `<i class="fa-solid fa-check"></i> <span>${label}</span>`;
+        setTimeout(() => {
+            if (shareBtn && document.body.contains(shareBtn)) {
+                shareBtn.innerHTML = originalHtml;
+            }
+        }, 1800);
+    };
+
+    if (typeof navigator.share === 'function') {
+        try {
+            await navigator.share({
+                title: `LO$TKART — ${itemName}`,
+                text: shareText,
+                url: shareUrl
+            });
+            flashSharedState('Shared');
+            return;
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            // Fall back to clipboard copy if native share fails
+        }
+    }
+
+    const copied = await copyShareTextFallback(shareUrl);
+    if (copied) {
+        flashSharedState('Link Copied');
+        if (typeof showToast === 'function') {
+            showToast('Item link copied! Share it anywhere.', 'success');
+        }
+    } else if (typeof showToast === 'function') {
+        showToast('Could not copy link automatically. Please copy the address bar URL.', 'warning');
+    }
+}
+
 function closeItemModal() {
     const overlay = document.getElementById('itemModalOverlay');
     if (overlay) overlay.classList.remove('active');
+
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('item')) {
+        url.searchParams.delete('item');
+        window.history.replaceState({}, '', url.pathname + (url.search ? url.search : '') + url.hash);
+    }
 }
 
 const modalOverlay = document.getElementById('itemModalOverlay');
