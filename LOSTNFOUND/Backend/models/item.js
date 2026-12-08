@@ -62,4 +62,8 @@ const itemSchema = new mongoose.Schema({
     }
 }, { timestamps: true });
 
+itemSchema.index({ verificationStatus: 1, isVisible: 1, createdAt: -1 });
+itemSchema.index({ reportedBy: 1, createdAt: -1 });
+itemSchema.index({ verificationStatus: 1, createdAt: -1 });
+
 module.exports = mongoose.model('Item', itemSchema);

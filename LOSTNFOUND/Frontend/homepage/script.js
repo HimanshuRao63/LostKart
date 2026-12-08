@@ -79,15 +79,33 @@ document.addEventListener("DOMContentLoaded", function () {
         if (!totalEl || !foundEl || !lostEl) return;
 
         const net = window.LostKartNet;
-        const applyStats = (items) => {
+        let lastStatsKey = "";
+
+        const applyStats = (items, instant = false) => {
             if (!Array.isArray(items)) return;
             const total = items.length;
             const found = items.filter((i) => i && String(i.status || i.type || "").toLowerCase() === "found").length;
             const lost = items.filter((i) => i && String(i.status || i.type || "").toLowerCase() === "lost").length;
-            animateCount(totalEl, total);
-            animateCount(foundEl, found);
-            animateCount(lostEl, lost);
+            const statsKey = `${total}:${found}:${lost}`;
+            if (statsKey === lastStatsKey) return;
+            lastStatsKey = statsKey;
+
+            if (instant) {
+                totalEl.textContent = String(total);
+                foundEl.textContent = String(found);
+                lostEl.textContent = String(lost);
+            } else {
+                animateCount(totalEl, total);
+                animateCount(foundEl, found);
+                animateCount(lostEl, lost);
+            }
         };
+
+        // Paint immediately from cached inventory (0ms perceived load)
+        const cached = net ? net.loadApiCache("inventory_items") : null;
+        if (Array.isArray(cached)) {
+            applyStats(cached, true);
+        }
 
         try {
             const fetcher = net
@@ -98,13 +116,10 @@ document.addEventListener("DOMContentLoaded", function () {
             const items = await res.json();
             if (Array.isArray(items)) {
                 if (net) net.saveApiCache("inventory_items", items);
-                applyStats(items);
+                applyStats(items, Boolean(cached));
             }
         } catch (_) {
-            const cached = net ? net.loadApiCache("inventory_items") : null;
-            if (Array.isArray(cached)) {
-                applyStats(cached);
-            } else {
+            if (!lastStatsKey) {
                 totalEl.textContent = "—";
                 foundEl.textContent = "—";
                 lostEl.textContent = "—";

@@ -26,16 +26,17 @@ const app = express();
 app.disable("x-powered-by");
 
 // ==========================================
-// 0. LIGHTWEIGHT GZIP/DEFLATE COMPRESSION
+// 0. LIGHTWEIGHT BROTLI / GZIP / DEFLATE COMPRESSION
 // ==========================================
 const COMPRESSIBLE_TYPES = /^(text\/|application\/(javascript|json|xml|xhtml\+xml)|image\/svg\+xml)/i;
 
 app.use((req, res, next) => {
     if (req.method === "HEAD") return next();
     const acceptEncoding = String(req.headers["accept-encoding"] || "");
-    const useGzip = /\bgzip\b/i.test(acceptEncoding);
-    const useDeflate = !useGzip && /\bdeflate\b/i.test(acceptEncoding);
-    if (!useGzip && !useDeflate) return next();
+    const useBrotli = typeof zlib.brotliCompress === "function" && /\bbr\b/i.test(acceptEncoding);
+    const useGzip = !useBrotli && /\bgzip\b/i.test(acceptEncoding);
+    const useDeflate = !useBrotli && !useGzip && /\bdeflate\b/i.test(acceptEncoding);
+    if (!useBrotli && !useGzip && !useDeflate) return next();
 
     const originalWrite = res.write.bind(res);
     const originalEnd = res.end.bind(res);
@@ -88,20 +89,32 @@ app.use((req, res, next) => {
         const body = chunks.length > 0 ? Buffer.concat(chunks) : Buffer.alloc(0);
         chunks = [];
 
-        if (totalBytes < 1024 || !COMPRESSIBLE_TYPES.test(contentType)) {
+        if (totalBytes < 512 || !COMPRESSIBLE_TYPES.test(contentType)) {
             return body.length > 0 ? originalEnd(body) : originalEnd();
         }
 
-        const compressor = useGzip ? zlib.gzip : zlib.deflate;
-        compressor(body, (err, compressed) => {
+        const encodingName = useBrotli ? "br" : useGzip ? "gzip" : "deflate";
+        const onCompressed = (err, compressed) => {
             if (err || !compressed || compressed.length >= body.length) {
                 return originalEnd(body);
             }
-            res.setHeader("Content-Encoding", useGzip ? "gzip" : "deflate");
+            res.setHeader("Content-Encoding", encodingName);
             res.setHeader("Vary", "Accept-Encoding");
             res.setHeader("Content-Length", compressed.length);
             return originalEnd(compressed);
-        });
+        };
+
+        if (useBrotli) {
+            zlib.brotliCompress(
+                body,
+                { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } },
+                onCompressed
+            );
+        } else if (useGzip) {
+            zlib.gzip(body, { level: 5 }, onCompressed);
+        } else {
+            zlib.deflate(body, { level: 5 }, onCompressed);
+        }
         return res;
     };
 
@@ -301,17 +314,13 @@ app.get("/api/user/reports", verifyToken, async (req, res) => {
             return res.status(500).json({ message: "Item model not found." });
         }
 
-        const allItems = await ItemModel.find().sort({ createdAt: -1 }).lean();
-
-        const userReports = allItems.filter(item => {
-            const ownerId =
-                item.user ||
-                item.userId ||
-                item.reportedBy ||
-                item.postedBy ||
-                item.createdBy;
-            return ownerId && String(ownerId._id || ownerId) === userId;
-        });
+        const isValidObjId = mongoose.Types.ObjectId.isValid(userId);
+        const userReports = isValidObjId
+            ? await ItemModel.find({ reportedBy: userId })
+                  .select("-secretIdentifier")
+                  .sort({ createdAt: -1 })
+                  .lean()
+            : [];
 
         res.status(200).json(userReports);
     } catch (error) {
@@ -336,11 +345,11 @@ app.use(
         lastModified: true,
         setHeaders: (res, filePath) => {
             if (/\.(?:jpg|jpeg|png|gif|webp|svg|ico|woff2?)$/i.test(filePath)) {
-                res.setHeader("Cache-Control", "public, max-age=604800, stale-while-revalidate=86400");
+                res.setHeader("Cache-Control", "public, max-age=2592000, stale-while-revalidate=86400");
             } else if (/\.(?:css|js)$/i.test(filePath)) {
                 res.setHeader("Cache-Control", "public, no-cache");
             } else if (/\.html$/i.test(filePath)) {
-                res.setHeader("Cache-Control", "no-cache");
+                res.setHeader("Cache-Control", "public, max-age=0, must-revalidate");
             }
         }
     })

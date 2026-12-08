@@ -17,6 +17,24 @@
     const savedTheme = localStorage.getItem(STORAGE_KEY) || "light";
     applyThemeAttributes(savedTheme);
 
+    // Load Google Fonts asynchronously (never blocks first paint on any page)
+    (function loadFontsAsync() {
+        const FONT_HREF =
+            "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap";
+        if (document.querySelector('link[data-lk-fonts="1"]')) return;
+        const head = document.head || document.documentElement;
+        if (!head) return;
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = FONT_HREF;
+        link.media = "print";
+        link.setAttribute("data-lk-fonts", "1");
+        link.onload = function () {
+            this.media = "all";
+        };
+        head.appendChild(link);
+    })();
+
     function updateIcon(theme) {
         const toggles = document.querySelectorAll(".theme-toggle");
         toggles.forEach((btn) => {
@@ -44,11 +62,12 @@
     };
 
     // =========================================================
-    // GLOBAL BRANDED LOADING SCREEN
+    // ON-DEMAND BRANDED LOADER + NON-BLOCKING NAV PROGRESS BAR
+    // (Never blocks initial First Paint with an artificial splash delay)
     // =========================================================
-    const loaderStartTime = Date.now();
-    let loaderHidden = false;
     let loaderEl = null;
+    let navProgressEl = null;
+    let navProgressTimer = null;
 
     function createLoaderElement() {
         const existing = document.getElementById("lk-page-loader");
@@ -56,16 +75,17 @@
 
         const overlay = document.createElement("div");
         overlay.id = "lk-page-loader";
-        overlay.className = "lk-loader-overlay";
+        overlay.className = "lk-loader-overlay lk-loader-hidden";
         overlay.setAttribute("role", "status");
         overlay.setAttribute("aria-live", "polite");
         overlay.setAttribute("aria-label", "Loading LO$TKART");
+        overlay.setAttribute("aria-hidden", "true");
 
         overlay.innerHTML = `
             <div class="lk-loader-card">
                 <div class="lk-loader-emblem">
                     <div class="lk-loader-ring" aria-hidden="true"></div>
-                    <img src="/Images/logo.jpg" alt="LO$TKART Logo" class="lk-loader-logo" onerror="this.style.display='none'">
+                    <img src="/Images/logo.jpg" alt="LO$TKART Logo" class="lk-loader-logo" decoding="async" onerror="this.style.display='none'">
                 </div>
                 <div class="lk-loader-brand">LO<span>$</span>TKART</div>
                 <p class="lk-loader-subtitle" id="lkLoaderText">Loading campus portal...</p>
@@ -77,43 +97,28 @@
         return overlay;
     }
 
-    function mountLoader() {
-        if (loaderEl || !document.body) return;
-        loaderEl = createLoaderElement();
-        if (!loaderEl.parentNode) {
-            document.body.prepend(loaderEl);
-        }
-        if (loaderHidden) {
+    function hideLoader() {
+        if (!loaderEl) loaderEl = document.getElementById("lk-page-loader");
+        if (loaderEl) {
             loaderEl.classList.add("lk-loader-hidden");
+            loaderEl.setAttribute("aria-hidden", "true");
         }
-    }
-
-    function hideLoader(immediate) {
-        loaderHidden = true;
-        const doHide = () => {
-            if (!loaderEl) loaderEl = document.getElementById("lk-page-loader");
-            if (loaderEl) {
-                loaderEl.classList.add("lk-loader-hidden");
-                loaderEl.setAttribute("aria-hidden", "true");
-            }
-        };
-
-        if (immediate) {
-            doHide();
-            return;
+        if (navProgressTimer) {
+            clearTimeout(navProgressTimer);
+            navProgressTimer = null;
         }
-
-        const elapsed = Date.now() - loaderStartTime;
-        const minDisplayMs = 140;
-        const remaining = Math.max(0, minDisplayMs - elapsed);
-        setTimeout(doHide, remaining);
+        if (navProgressEl) {
+            navProgressEl.classList.remove("active");
+            navProgressEl.style.width = "0";
+        }
     }
 
     function showLoader(message) {
-        loaderHidden = false;
-        mountLoader();
-        if (!loaderEl) loaderEl = document.getElementById("lk-page-loader");
-        if (!loaderEl) return;
+        if (!document.body) return;
+        if (!loaderEl) {
+            loaderEl = createLoaderElement();
+            if (!loaderEl.parentNode) document.body.prepend(loaderEl);
+        }
         const textEl = loaderEl.querySelector("#lkLoaderText");
         if (textEl && message) {
             textEl.textContent = message;
@@ -122,34 +127,30 @@
         loaderEl.removeAttribute("aria-hidden");
     }
 
-    window.LostKartLoader = {
-        show: showLoader,
-        hide: () => hideLoader(true)
-    };
-
-    // Mount as early as possible when <body> enters the DOM
-    if (document.body) {
-        mountLoader();
-    } else {
-        const observer = new MutationObserver(() => {
-            if (document.body) {
-                mountLoader();
-                observer.disconnect();
+    function startNavProgress() {
+        if (!document.body) return;
+        if (navProgressTimer) clearTimeout(navProgressTimer);
+        navProgressTimer = setTimeout(() => {
+            if (!navProgressEl) {
+                navProgressEl = document.createElement("div");
+                navProgressEl.className = "lk-nav-progress";
+                navProgressEl.setAttribute("aria-hidden", "true");
+                document.body.prepend(navProgressEl);
             }
-        });
-        observer.observe(document.documentElement, { childList: true });
+            navProgressEl.classList.add("active");
+            navProgressEl.style.width = "72%";
+        }, 120);
     }
 
-    // Dismiss smoothly once DOM is ready (don't block on slow external analytics/CDN loads)
-    window.addEventListener("load", () => hideLoader(false));
+    window.LostKartLoader = {
+        show: showLoader,
+        hide: hideLoader
+    };
 
-    // Fast safety fallback so the loading screen never delays weak networks
-    setTimeout(() => hideLoader(true), 900);
-
-    // Ensure loader is hidden when returning via browser Back/Forward cache
+    // Keep icon synced and clear any transition indicator on bfcache restore
     window.addEventListener("pageshow", () => {
         updateIcon(localStorage.getItem(STORAGE_KEY) || "light");
-        hideLoader(true);
+        hideLoader();
     });
 
     // =========================================================
@@ -390,38 +391,147 @@
         );
     }
 
+    // =========================================================
+    // INSTANT LINK PREFETCHING ON HOVER / TOUCH / FOCUS
+    // =========================================================
+    const prefetchedUrls = new Set();
+
+    function shouldPrefetchLink(link) {
+        if (!link) return null;
+        if (link.target === "_blank" || link.hasAttribute("download")) return null;
+        const href = link.getAttribute("href") || "";
+        if (
+            !href ||
+            href.startsWith("#") ||
+            href.startsWith("mailto:") ||
+            href.startsWith("tel:") ||
+            href.startsWith("javascript:")
+        ) {
+            return null;
+        }
+        try {
+            const resolved = new URL(link.href, window.location.href);
+            if (resolved.origin !== window.location.origin) return null;
+            if (resolved.pathname === window.location.pathname) return null;
+            return resolved.href;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function prefetchUrl(url) {
+        if (!url || prefetchedUrls.has(url)) return;
+        const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+        if (conn && (conn.saveData || conn.effectiveType === "slow-2g" || conn.effectiveType === "2g")) {
+            return;
+        }
+        prefetchedUrls.add(url);
+        const linkEl = document.createElement("link");
+        linkEl.rel = "prefetch";
+        linkEl.as = "document";
+        linkEl.href = url;
+        document.head.appendChild(linkEl);
+    }
+
+    // =========================================================
+    // ADMIN-ONLY NAVBAR SHORTCUT (DIRECT JUMP TO ADMIN PANEL)
+    // =========================================================
+    function isSignedInAdmin() {
+        try {
+            const token =
+                localStorage.getItem("token") ||
+                localStorage.getItem("jwt_token") ||
+                localStorage.getItem("authToken");
+            if (!token || typeof token !== "string") return false;
+            const parts = token.split(".");
+            if (parts.length !== 3 || !parts[1]) return false;
+            const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+            const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+            const payload = JSON.parse(atob(padded));
+            if (!payload || typeof payload !== "object") return false;
+            if (payload.exp && Number(payload.exp) * 1000 <= Date.now()) return false;
+            return String(payload.role || "").trim().toLowerCase() === "admin";
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function syncAdminNavbarButton() {
+        const path = window.location.pathname || "";
+        // Do not inject on the Admin Console itself or auth pages
+        if (/\/admin\//i.test(path) || /\/login\//i.test(path)) return;
+
+        const existing = document.querySelectorAll('[data-lk-admin-nav="1"]');
+        if (!isSignedInAdmin()) {
+            existing.forEach((el) => el.remove());
+            return;
+        }
+
+        const ADMIN_URL = "/Admin/dashboard.html";
+
+        // 1. Desktop / Top Navbar (.top-nav-links on Homepage & Dashboard)
+        document.querySelectorAll(".top-nav-links").forEach((navLinks) => {
+            if (navLinks.querySelector('[data-lk-admin-nav="1"]')) return;
+            const btn = document.createElement("a");
+            btn.href = ADMIN_URL;
+            btn.className = "top-nav-btn lk-admin-nav-btn";
+            btn.setAttribute("data-lk-admin-nav", "1");
+            btn.setAttribute("title", "Open Admin Console");
+            btn.innerHTML = '<i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Admin Panel';
+
+            const themeBtn = navLinks.querySelector(".theme-toggle");
+            if (themeBtn) {
+                navLinks.insertBefore(btn, themeBtn);
+            } else {
+                navLinks.appendChild(btn);
+            }
+        });
+
+        // 2. Mobile Offcanvas Drawer (.mobile-nav-links on Homepage)
+        document.querySelectorAll(".mobile-nav-links").forEach((mobileNav) => {
+            if (mobileNav.querySelector('[data-lk-admin-nav="1"]')) return;
+            const btn = document.createElement("a");
+            btn.href = ADMIN_URL;
+            btn.className = "mobile-nav-btn lk-admin-mobile-btn";
+            btn.setAttribute("data-lk-admin-nav", "1");
+            btn.innerHTML = '<i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Admin Panel';
+
+            const accountDrop = mobileNav.querySelector(".mobile-account-dropdown");
+            if (accountDrop && accountDrop.nextSibling) {
+                mobileNav.insertBefore(btn, accountDrop.nextSibling);
+            } else {
+                mobileNav.prepend(btn);
+            }
+        });
+    }
+
     document.addEventListener("DOMContentLoaded", () => {
-        mountLoader();
         updateIcon(localStorage.getItem(STORAGE_KEY) || "light");
         initGlobalPullToRefresh();
-        requestAnimationFrame(() => hideLoader(false));
+        syncAdminNavbarButton();
 
-        // Show subtle transition loader when navigating to another internal page
+        const handlePrefetchIntent = (e) => {
+            const link = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+            const targetUrl = shouldPrefetchLink(link);
+            if (targetUrl) prefetchUrl(targetUrl);
+        };
+
+        document.addEventListener("pointerenter", handlePrefetchIntent, true);
+        document.addEventListener("touchstart", handlePrefetchIntent, { passive: true });
+        document.addEventListener("focusin", handlePrefetchIntent, true);
+
+        // Non-blocking progress hairline only if navigation takes >120ms
         document.addEventListener("click", (e) => {
             const link = e.target.closest("a[href]");
             if (!link) return;
             if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-            if (link.target === "_blank" || link.hasAttribute("download")) return;
-
-            const href = link.getAttribute("href") || "";
-            if (
-                !href ||
-                href.startsWith("#") ||
-                href.startsWith("mailto:") ||
-                href.startsWith("tel:") ||
-                href.startsWith("javascript:")
-            ) {
-                return;
-            }
-
-            try {
-                const resolved = new URL(link.href, window.location.href);
-                if (resolved.origin === window.location.origin && resolved.pathname !== window.location.pathname) {
-                    showLoader("Opening page...");
-                }
-            } catch (_) {
-                // Ignore malformed URLs
+            if (shouldPrefetchLink(link)) {
+                startNavProgress();
             }
         });
+    });
+
+    window.addEventListener("pageshow", () => {
+        syncAdminNavbarButton();
     });
 })();

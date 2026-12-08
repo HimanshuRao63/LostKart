@@ -232,4 +232,34 @@ test('memoryStore.getAllUsers returns sanitized users with roll numbers and trac
     assert.equal(unblocked.blockReason, '');
 });
 
+test('memoryStore.getPendingItems includes reporter role/isBlocked and rejectPendingItemsByUser clears spam queue', () => {
+    const store = createMemoryStore({ seed: true });
+    const student = store.findUserByEmail('student@lostkart.in');
+    assert.ok(student);
+
+    // Seed already includes 1 pending item by student; add a second spam item
+    store.createItem({
+        status: 'lost',
+        itemName: 'Fake Spam Post',
+        location: 'Campus Gate',
+        category: 'other',
+        reportedBy: student._id
+    });
+
+    const pendingBefore = store.getPendingItems();
+    assert.equal(pendingBefore.length, 2);
+    assert.equal(pendingBefore[0].reportedBy.role, 'user');
+    assert.equal(pendingBefore[0].reportedBy.isBlocked, false);
+
+    const rejectedCount = store.rejectPendingItemsByUser(student._id, 'Spam submission');
+    assert.equal(rejectedCount, 2);
+    assert.equal(store.getPendingItems().length, 0);
+
+    const userItems = store.getUserItems(student._id);
+    const rejectedItems = userItems.filter((i) => i.verificationStatus === 'rejected');
+    assert.equal(rejectedItems.length, 2);
+    assert.equal(rejectedItems[0].rejectionReason, 'Spam submission');
+});
+
+
 

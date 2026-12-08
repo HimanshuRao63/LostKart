@@ -205,3 +205,21 @@ test('resolveFoundItemName uses optional itemName when provided and falls back c
     assert.equal(resolveFoundItemName('', ''), 'Found Item');
 });
 
+test('optimizeCloudinaryImageUrl injects f_auto/q_auto transforms idempotently and ignores non-Cloudinary URLs', () => {
+    const { optimizeCloudinaryImageUrl, invalidatePublicItemsCache } = require('../controllers/itemcontroller');
+    assert.equal(typeof invalidatePublicItemsCache, 'function');
+
+    const raw = 'https://res.cloudinary.com/demo/image/upload/v1730000/LO%24TKART/found/watch.jpg';
+    const expected = 'https://res.cloudinary.com/demo/image/upload/f_auto,q_auto:good,w_720,c_limit/v1730000/LO%24TKART/found/watch.jpg';
+    assert.equal(optimizeCloudinaryImageUrl(raw), expected);
+
+    // Idempotent when already optimized
+    assert.equal(optimizeCloudinaryImageUrl(expected), expected);
+
+    // Passthrough for non-Cloudinary URLs and data URIs
+    assert.equal(optimizeCloudinaryImageUrl('https://example.com/pic.png'), 'https://example.com/pic.png');
+    assert.equal(optimizeCloudinaryImageUrl('data:image/jpeg;base64,abc123'), 'data:image/jpeg;base64,abc123');
+    assert.equal(optimizeCloudinaryImageUrl(''), '');
+});
+
+

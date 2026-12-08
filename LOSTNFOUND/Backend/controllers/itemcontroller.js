@@ -3,6 +3,27 @@ const User = require('../models/user'); // Required for populate to resolve
 const Claim = require('../models/claim');
 const { memoryStore, isDbConnected, resolveUploadedFileUrl } = require('../DB/memoryStore');
 
+// Fast 15-second in-memory cache for GET /api/items (invalidated immediately on any mutation)
+const PUBLIC_ITEMS_CACHE_TTL_MS = 15000;
+let publicItemsCache = { data: null, expiresAt: 0 };
+
+function invalidatePublicItemsCache() {
+    publicItemsCache = { data: null, expiresAt: 0 };
+}
+
+function optimizeCloudinaryImageUrl(url) {
+    if (!url || typeof url !== 'string') return url;
+    const trimmed = url.trim();
+    if (!/^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(trimmed)) {
+        return trimmed;
+    }
+    // Avoid duplicating transformations if already present
+    if (/\/image\/upload\/[^/]*f_auto/i.test(trimmed)) {
+        return trimmed;
+    }
+    return trimmed.replace('/image/upload/', '/image/upload/f_auto,q_auto:good,w_720,c_limit/');
+}
+
 const reportFoundItem = async (req, res) => {
     try {
         const { itemName, location, category, description, secretIdentifier } = req.body;
@@ -99,8 +120,16 @@ const DEFAULT_PLACEHOLDER = "data:image/svg+xml;charset=UTF-8,%3Csvg%20xmlns%3D%
 
 const getItems = async (req, res) => {
     try {
+        res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+
+        const now = Date.now();
+        if (publicItemsCache.data && publicItemsCache.expiresAt > now) {
+            return res.status(200).json(publicItemsCache.data);
+        }
+
         if (!isDbConnected()) {
             const processedItems = memoryStore.getPublicItems(DEFAULT_PLACEHOLDER);
+            publicItemsCache = { data: processedItems, expiresAt: now + PUBLIC_ITEMS_CACHE_TTL_MS };
             return res.status(200).json(processedItems);
         }
         // .lean() is essential: allows rewriting object properties before sending JSON
@@ -108,7 +137,7 @@ const getItems = async (req, res) => {
             verificationStatus: 'approved',
             isVisible: true
         })
-            .select('-secretIdentifier -rejectionReason')   // ✅ HIDE FROM PUBLIC
+            .select('-secretIdentifier -rejectionReason -__v')   // ✅ HIDE FROM PUBLIC
             .populate({
                 path: 'reportedBy',
                 select: 'name isBlocked'                     // ✅ NO email
@@ -122,11 +151,13 @@ const getItems = async (req, res) => {
                 // If showImage is false, replace real Cloudinary image with the SVG placeholder
                 if (item.showImage === false || item.showImage === 'false') {
                     item.imagePath = DEFAULT_PLACEHOLDER;
+                } else if (item.imagePath) {
+                    item.imagePath = optimizeCloudinaryImageUrl(item.imagePath);
                 }
                 return item;
             });
 
-        console.log(`[INVENTORY API] Sending ${processedItems.length} items to frontend.`);
+        publicItemsCache = { data: processedItems, expiresAt: now + PUBLIC_ITEMS_CACHE_TTL_MS };
         res.status(200).json(processedItems);
     } catch (error) {
         console.error('Error in getItems:', error);
@@ -275,5 +306,7 @@ module.exports = {
     reportLostItem,
     getItems,
     claimItem,
-    renderItemSharePage
+    renderItemSharePage,
+    invalidatePublicItemsCache,
+    optimizeCloudinaryImageUrl
 };

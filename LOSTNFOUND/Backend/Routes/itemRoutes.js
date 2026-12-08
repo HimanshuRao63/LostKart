@@ -111,10 +111,16 @@ router.get('/my-reports', verifyToken, async (req, res) => {
 
         const isValidObjId = mongoose.Types.ObjectId.isValid(userId);
 
-        const [allItems, userClaims, userHandovers] = await Promise.all([
-            ItemModel.find().sort({ createdAt: -1 }).lean(),
+        const [userItems, userClaims, userHandovers] = await Promise.all([
+            isValidObjId
+                ? ItemModel.find({ reportedBy: userId })
+                      .select('itemName title name category status verificationStatus rejectionReason createdAt date')
+                      .sort({ createdAt: -1 })
+                      .lean()
+                : [],
             isValidObjId
                 ? Claim.find({ claimantId: userId })
+                      .select('itemId status adminNotes createdAt')
                       .populate({
                           path: 'itemId',
                           select: 'itemName category location status verificationStatus createdAt'
@@ -138,25 +144,15 @@ router.get('/my-reports', verifyToken, async (req, res) => {
             if (h.claimId) handoverByClaimId.set(String(h.claimId), h);
         }
 
-        const reportedRecords = allItems
-            .filter(item => {
-                const ownerId =
-                    item.user ||
-                    item.userId ||
-                    item.reportedBy ||
-                    item.postedBy ||
-                    item.createdBy;
-                return ownerId && String(ownerId._id || ownerId) === userId;
-            })
-            .map(item => {
-                const h = handoverByItemId.get(String(item._id));
-                return {
-                    ...item,
-                    recordKind: 'item',
-                    handoverId: h ? String(h._id) : null,
-                    handoverStatus: h ? h.status : null
-                };
-            });
+        const reportedRecords = userItems.map(item => {
+            const h = handoverByItemId.get(String(item._id));
+            return {
+                ...item,
+                recordKind: 'item',
+                handoverId: h ? String(h._id) : null,
+                handoverStatus: h ? h.status : null
+            };
+        });
 
         const claimedRecords = userClaims.map(claim => {
             const linkedItem = claim.itemId && typeof claim.itemId === 'object' ? claim.itemId : null;

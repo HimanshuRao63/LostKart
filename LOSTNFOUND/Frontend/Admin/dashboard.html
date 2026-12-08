@@ -32,33 +32,39 @@
 
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="../homepage/css/theme-utils.css">
-    <link rel="stylesheet" href="admin.css">
+    <link rel="stylesheet" href="admin.css?v=20261208c">
 </head>
 <body class="admin-body">
 
     <!-- Compact Top Bar -->
     <header class="admin-topbar">
-        <a href="dashboard.html" class="topbar-brand" aria-label="LO$TKART Admin Console">
-            <img src="../Images/logo.jpg" alt="LO$TKART Logo" class="topbar-logo" decoding="async">
-            <span class="topbar-title"><span class="brand-gold">LO$T</span>KART Admin</span>
-        </a>
+        <div class="topbar-inner">
+            <a href="dashboard.html" class="topbar-brand" aria-label="LO$TKART Admin Console">
+                <img src="../Images/logo.jpg" alt="LO$TKART Logo" class="topbar-logo" decoding="async">
+                <span class="topbar-title">LO<span class="brand-dollar">$</span>TKART</span>
+                <span class="topbar-admin-badge">Admin</span>
+            </a>
 
-        <div class="topbar-actions">
-            <a href="../Inventory/inventory.html" class="topbar-btn" title="View Public Inventory" aria-label="View Public Inventory">
-                <i class="fa-solid fa-box-open"></i>
-                <span class="topbar-btn-label">Inventory</span>
-            </a>
-            <a href="../homepage/index.html" class="topbar-btn" title="Open Website Homepage" aria-label="Open Website Homepage">
-                <i class="fa-solid fa-house"></i>
-                <span class="topbar-btn-label">Homepage</span>
-            </a>
-            <button type="button" class="topbar-btn topbar-icon-only theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">
-                <i class="fa-solid fa-moon"></i>
-            </button>
-            <button type="button" id="logoutBtn" class="topbar-btn topbar-logout" title="Log Out" aria-label="Log Out">
-                <i class="fa-solid fa-right-from-bracket"></i>
-                <span class="topbar-btn-label">Logout</span>
-            </button>
+            <div class="topbar-actions">
+                <nav class="topbar-nav-group" aria-label="Campus site shortcuts">
+                    <a href="../Inventory/inventory.html" class="topbar-btn topbar-nav-link" title="View Public Inventory" aria-label="View Public Inventory">
+                        <i class="fa-solid fa-box-open"></i>
+                        <span class="topbar-btn-label">Inventory</span>
+                    </a>
+                    <a href="../homepage/index.html" class="topbar-btn topbar-nav-link" title="Open Website Homepage" aria-label="Open Website Homepage">
+                        <i class="fa-solid fa-house"></i>
+                        <span class="topbar-btn-label">Homepage</span>
+                    </a>
+                </nav>
+                <span class="topbar-divider" aria-hidden="true"></span>
+                <button type="button" class="topbar-btn topbar-icon-only theme-toggle" onclick="toggleTheme()" title="Toggle Dark Mode" aria-label="Toggle Dark Mode">
+                    <i class="fa-solid fa-moon"></i>
+                </button>
+                <button type="button" id="logoutBtn" class="topbar-btn topbar-logout" title="Log Out" aria-label="Log Out">
+                    <i class="fa-solid fa-right-from-bracket"></i>
+                    <span class="topbar-btn-label">Logout</span>
+                </button>
+            </div>
         </div>
     </header>
 
@@ -284,6 +290,6 @@
         </div>
     </div>
 
-    <script src="admin.js" defer></script>
+    <script src="admin.js?v=20261208" defer></script>
 </body>
 </html>
