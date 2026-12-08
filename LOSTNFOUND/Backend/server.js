@@ -31,7 +31,13 @@ app.disable("x-powered-by");
 const COMPRESSIBLE_TYPES = /^(text\/|application\/(javascript|json|xml|xhtml\+xml)|image\/svg\+xml)/i;
 
 app.use((req, res, next) => {
-    if (req.method === "HEAD") return next();
+    if (
+        req.method === "HEAD" ||
+        req.path === "/api/handovers/stream" ||
+        String(req.headers["accept"] || "").toLowerCase().includes("text/event-stream")
+    ) {
+        return next();
+    }
     const acceptEncoding = String(req.headers["accept-encoding"] || "");
     const useBrotli = typeof zlib.brotliCompress === "function" && /\bbr\b/i.test(acceptEncoding);
     const useGzip = !useBrotli && /\bgzip\b/i.test(acceptEncoding);
@@ -53,6 +59,7 @@ app.use((req, res, next) => {
             res.statusCode === 206 ||
             res.statusCode === 304 ||
             alreadyEncoded ||
+            /^text\/event-stream/i.test(contentType) ||
             (contentType && !COMPRESSIBLE_TYPES.test(contentType))
         ) {
             passthrough = true;

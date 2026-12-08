@@ -15,7 +15,7 @@ const {
     computeUnreadCount
 } = require('../utils/handoverLogic');
 const { sendHandoverVerifiedEmails } = require('../utils/handoverEmail');
-const { emitToUser } = require('../utils/handoverHub');
+const { emitToUser, registerSseClient, removeSseClient } = require('../utils/handoverHub');
 
 function getAuthUserId(reqUser) {
     if (!reqUser) return '';
@@ -150,8 +150,8 @@ function buildHandoverDetailForViewer({ handover, viewerId, viewerRole, item, re
     };
 }
 
-async function emitHandoverEventToParticipants(handover, eventType, extraBuilder) {
-    const { item, reporter, claimant } = await resolveEntities(handover);
+async function emitHandoverEventToParticipants(handover, eventType, extraBuilder, resolvedEntities = null) {
+    const { item, reporter, claimant } = resolvedEntities || (await resolveEntities(handover));
     const reporterId = String(handover.reporterId._id || handover.reporterId);
     const claimantId = String(handover.claimantId._id || handover.claimantId);
 
@@ -177,6 +177,37 @@ async function emitHandoverEventToParticipants(handover, eventType, extraBuilder
         emitToUser(claimantId, eventType, extraBuilder ? extraBuilder(claimDetail, 'claimant') : { handover: claimDetail });
     }
 }
+
+exports.streamHandovers = (req, res) => {
+    const userId = getAuthUserId(req.user);
+    if (!userId) {
+        return res.status(401).json({ message: 'Invalid session.' });
+    }
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+
+    if (req.socket) {
+        if (typeof req.socket.setTimeout === 'function') req.socket.setTimeout(0);
+        if (typeof req.socket.setNoDelay === 'function') req.socket.setNoDelay(true);
+        if (typeof req.socket.setKeepAlive === 'function') req.socket.setKeepAlive(true);
+    }
+    if (typeof res.flushHeaders === 'function') {
+        res.flushHeaders();
+    }
+
+    registerSseClient(userId, res);
+
+    const cleanup = () => {
+        removeSseClient(userId, res);
+    };
+    req.on('close', cleanup);
+    req.on('aborted', cleanup);
+    res.on('close', cleanup);
+};
 
 async function loadAuthorizedHandover(handoverId, userId) {
     if (!handoverId) return { errorStatus: 400, errorMessage: 'Invalid handover ID.' };
@@ -332,9 +363,11 @@ exports.provisionHandoverForVerifiedClaim = async ({ claim, portalUrl = '' }) =>
         return { handover: null, emailResult: { mode: 'in-app-only', sentCount: 0 } };
     }
 
+    let resolved = null;
     let emailResult = { mode: 'in-app-only', sentCount: 0 };
     try {
-        const { item, reporter, claimant } = await resolveEntities(handover);
+        resolved = await resolveEntities(handover);
+        const { item, reporter, claimant } = resolved;
         emailResult = await sendHandoverVerifiedEmails({
             reporter,
             claimant,
@@ -346,9 +379,9 @@ exports.provisionHandoverForVerifiedClaim = async ({ claim, portalUrl = '' }) =>
     }
 
     try {
-        await emitHandoverEventToParticipants(handover, 'handover:created');
+        await emitHandoverEventToParticipants(handover, 'handover:created', null, resolved);
     } catch (err) {
-        console.warn('[HANDOVER] WebSocket emit warning:', err.message);
+        console.warn('[HANDOVER] Realtime emit warning:', err.message);
     }
 
     return { handover, emailResult };
@@ -485,11 +518,27 @@ exports.sendMessage = async (req, res) => {
             savedMessage = serializeMessage(handover.messages[handover.messages.length - 1]);
         }
 
-        await emitHandoverEventToParticipants(updatedHandover, 'message:new', (detail) => ({
-            handoverId: String(updatedHandover._id),
-            message: savedMessage,
-            handover: detail
-        }));
+        const clientTempId =
+            req.body && typeof req.body.clientTempId === 'string'
+                ? req.body.clientTempId.trim().slice(0, 64)
+                : '';
+
+        if (clientTempId) {
+            savedMessage = { ...savedMessage, clientTempId };
+        }
+
+        const resolvedEntities = { item, reporter, claimant };
+
+        await emitHandoverEventToParticipants(
+            updatedHandover,
+            'message:new',
+            (detail) => ({
+                handoverId: String(updatedHandover._id),
+                message: savedMessage,
+                handover: detail
+            }),
+            resolvedEntities
+        );
 
         const viewerDetail = buildHandoverDetailForViewer({
             handover: updatedHandover,
@@ -588,7 +637,7 @@ exports.toggleContactShare = async (req, res) => {
             updatedHandover = handover;
         }
 
-        await emitHandoverEventToParticipants(updatedHandover, 'contact:updated');
+        await emitHandoverEventToParticipants(updatedHandover, 'contact:updated', null, { item, reporter, claimant });
 
         const detail = buildHandoverDetailForViewer({
             handover: updatedHandover,
@@ -656,7 +705,7 @@ exports.regeneratePin = async (req, res) => {
             updatedHandover = handover;
         }
 
-        await emitHandoverEventToParticipants(updatedHandover, 'handover:updated');
+        await emitHandoverEventToParticipants(updatedHandover, 'handover:updated', null, { item, reporter, claimant });
 
         const detail = buildHandoverDetailForViewer({
             handover: updatedHandover,
@@ -754,9 +803,10 @@ exports.verifyPin = async (req, res) => {
             updatedHandover = handover;
         }
 
-        await emitHandoverEventToParticipants(updatedHandover, 'handover:completed');
+        const resolvedEntities = await resolveEntities(updatedHandover);
+        await emitHandoverEventToParticipants(updatedHandover, 'handover:completed', null, resolvedEntities);
 
-        const { item, reporter, claimant } = await resolveEntities(updatedHandover);
+        const { item, reporter, claimant } = resolvedEntities;
         const detail = buildHandoverDetailForViewer({
             handover: updatedHandover,
             viewerId: userId,
