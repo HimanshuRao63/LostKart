@@ -3,8 +3,10 @@ const jwt = require('jsonwebtoken');
 const { getJwtSecret } = require('./passwordReset');
 
 const userSockets = new Map(); // userId -> Set<ws>
+const userSseClients = new Map(); // userId -> Set<ServerResponse>
 let wssInstance = null;
 let heartbeatInterval = null;
+let sseKeepaliveInterval = null;
 
 function addUserSocket(userId, ws) {
     const key = String(userId);
@@ -33,13 +35,107 @@ function safeSend(ws, payload) {
     }
 }
 
+function safeWriteSse(res, packet) {
+    if (!res || res.writableEnded || res.destroyed) return false;
+    try {
+        const eventName = String(packet.type || 'message').replace(/[\r\n]/g, '');
+        res.write(`event: ${eventName}\ndata: ${JSON.stringify(packet)}\n\n`);
+        if (typeof res.flush === 'function') {
+            res.flush();
+        }
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+function ensureSseKeepalive() {
+    if (sseKeepaliveInterval) return;
+    sseKeepaliveInterval = setInterval(() => {
+        if (userSseClients.size === 0) {
+            clearInterval(sseKeepaliveInterval);
+            sseKeepaliveInterval = null;
+            return;
+        }
+        for (const [userId, clients] of userSseClients.entries()) {
+            for (const res of [...clients]) {
+                if (!res || res.writableEnded || res.destroyed) {
+                    removeSseClient(userId, res);
+                    continue;
+                }
+                try {
+                    res.write(': keepalive\n\n');
+                    if (typeof res.flush === 'function') res.flush();
+                } catch (_) {
+                    removeSseClient(userId, res);
+                }
+            }
+        }
+    }, 15000);
+    if (typeof sseKeepaliveInterval.unref === 'function') {
+        sseKeepaliveInterval.unref();
+    }
+}
+
+function registerSseClient(userId, res) {
+    const key = String(userId || '');
+    if (!key || !res) return;
+    if (!userSseClients.has(key)) {
+        userSseClients.set(key, new Set());
+    }
+    userSseClients.get(key).add(res);
+    ensureSseKeepalive();
+
+    safeWriteSse(res, {
+        type: 'connection:ready',
+        data: { userId: key, transport: 'sse' },
+        ts: Date.now()
+    });
+}
+
+function removeSseClient(userId, res) {
+    const key = String(userId || '');
+    const set = userSseClients.get(key);
+    if (!set) return;
+    set.delete(res);
+    if (set.size === 0) {
+        userSseClients.delete(key);
+    }
+    if (userSseClients.size === 0 && sseKeepaliveInterval) {
+        clearInterval(sseKeepaliveInterval);
+        sseKeepaliveInterval = null;
+    }
+}
+
+function getConnectedClientCount(userId) {
+    const key = String(userId || '');
+    const wsCount = userSockets.has(key) ? userSockets.get(key).size : 0;
+    const sseCount = userSseClients.has(key) ? userSseClients.get(key).size : 0;
+    return wsCount + sseCount;
+}
+
 function emitToUser(userId, eventType, data) {
     if (!userId) return;
-    const set = userSockets.get(String(userId));
-    if (!set || set.size === 0) return;
+    const key = String(userId);
+    const wsSet = userSockets.get(key);
+    const sseSet = userSseClients.get(key);
+    if ((!wsSet || wsSet.size === 0) && (!sseSet || sseSet.size === 0)) return;
+
     const packet = { type: eventType, data, ts: Date.now() };
-    for (const ws of set) {
-        safeSend(ws, packet);
+
+    if (wsSet && wsSet.size > 0) {
+        for (const ws of wsSet) {
+            safeSend(ws, packet);
+        }
+    }
+
+    if (sseSet && sseSet.size > 0) {
+        for (const res of [...sseSet]) {
+            const ok = safeWriteSse(res, packet);
+            if (!ok) {
+                removeSseClient(key, res);
+            }
+        }
     }
 }
 
@@ -96,7 +192,7 @@ function attachHandoverWebSocket(httpServer) {
 
         safeSend(ws, {
             type: 'connection:ready',
-            data: { userId },
+            data: { userId, transport: 'ws' },
             ts: Date.now()
         });
 
@@ -108,6 +204,7 @@ function attachHandoverWebSocket(httpServer) {
             try {
                 const msg = JSON.parse(String(raw || '{}'));
                 if (msg && msg.type === 'ping') {
+                    ws.isAlive = true;
                     safeSend(ws, { type: 'pong', ts: Date.now() });
                 }
             } catch (_) {
@@ -139,6 +236,9 @@ function attachHandoverWebSocket(httpServer) {
             }
         }
     }, 30000);
+    if (typeof heartbeatInterval.unref === 'function') {
+        heartbeatInterval.unref();
+    }
 
     wss.on('close', () => {
         if (heartbeatInterval) {
@@ -155,5 +255,8 @@ function attachHandoverWebSocket(httpServer) {
 
 module.exports = {
     attachHandoverWebSocket,
+    registerSseClient,
+    removeSseClient,
+    getConnectedClientCount,
     emitToUser
 };

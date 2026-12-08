@@ -54,7 +54,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
     │       ├── featureLogic.js                   # Pure pull-to-refresh math, inventory search/sort & rejection reason helpers
     │       ├── featureLogic.test.js              # node:test suite for featureLogic
     │       ├── handoverEmail.js                  # Resend REST email dispatcher for verified handovers with graceful fallback
-    │       └── handoverHub.js                    # Authenticated WebSocket server (/ws/handovers) for live handover sync
+    │       └── handoverHub.js                    # Authenticated dual WebSocket (/ws/handovers) + SSE (/api/handovers/stream) hub for live handover sync
     └── Frontend/
         ├── vercel.json                           # Vercel root redirect & /api/* proxy rewrite to Render backend
         ├── 404.html                              # Custom 404 error page for unmatched non-API routes
@@ -71,7 +71,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
         │   ├── dashboard/
         │   │   ├── dashboard.html                # User dashboard: My Reports + Verified Handovers alert & private chat workspace
         │   │   ├── dashboard.js                  # SWR per-user cached /api/items/my-reports, renders KPI counts, search & status filter
-        │   │   ├── handovers.js                  # Real-time WebSocket chat, optional contact unlock & 6-digit pickup PIN client
+        │   │   ├── handovers.js                  # Real-time WebSocket + SSE chat with optimistic sending, contact unlock & 6-digit pickup PIN client
         │   │   └── dashboard.css                 # User dashboard & handover workspace stylesheet (light + dark)
         │   └── update profile/
         │       ├── update-profile.html           # User profile view/edit form (email & mobile editable)
@@ -154,6 +154,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 | `GET /api/admin/claims` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#getClaims` |
 | `PATCH /api/admin/claims/:claimId/decide` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#decideClaim` (provisions Handover + Resend emails on `'verified'`) |
 | `GET /api/handovers` | `verifyToken` | `controllers/handovercontroller.js#listMyHandovers` |
+| `GET /api/handovers/stream` | `verifyToken` | `controllers/handovercontroller.js#streamHandovers` (Server-Sent Events real-time push stream for HTTP proxies like Vercel) |
 | `GET /api/handovers/:id` | `verifyToken` | `controllers/handovercontroller.js#getHandoverDetail` |
 | `POST /api/handovers/:id/messages` | `verifyToken` | `controllers/handovercontroller.js#sendMessage` |
 | `PATCH /api/handovers/:id/read` | `verifyToken` | `controllers/handovercontroller.js#markRead` |
@@ -223,7 +224,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 - `homepage/authGuard.js` -> `GET /api/auth/verify` (session check & redirect to `login.html`)
 - `homepage/dashboard/dashboard.html` -> `theme.js`, `authGuard.js`, `toast.js`, `networkForm.js`, `dashboard.js`, `handovers.js`
 - `homepage/dashboard/dashboard.js` -> `window.LostKartNet` -> `GET /api/items/my-reports`
-- `homepage/dashboard/handovers.js` -> `window.showToast` -> `/api/handovers/*` & `WS /ws/handovers` (live handover chat, contact unlock & 6-digit PIN)
+- `homepage/dashboard/handovers.js` -> `window.showToast` -> `/api/handovers/*`, `WS /ws/handovers`, `GET /api/handovers/stream` (live handover chat, optimistic sends, contact unlock & 6-digit PIN)
 - `homepage/update profile/update-profile.html` -> `theme.js`, `toast.js`, `networkForm.js`, `update-profile.js`
 - `homepage/update profile/update-profile.js` -> `window.LostKartNet`, `window.showToast` -> `GET/PUT /api/user/profile`
 - `login/login.html` -> `theme.js`, `toast.js`, `networkForm.js`, `login.js`

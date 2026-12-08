@@ -184,3 +184,39 @@ test('buildHandoverEmailPayload creates escaped HTML and never includes raw PIN'
     assert.equal(payload.html.includes('&lt;script&gt;'), true);
     assert.match(payload.text, /6-digit pickup PIN/);
 });
+
+test('handoverHub registers SSE clients, pushes live events immediately, and cleans up on disconnect', () => {
+    const {
+        registerSseClient,
+        removeSseClient,
+        getConnectedClientCount,
+        emitToUser
+    } = require('./handoverHub');
+
+    const chunks = [];
+    const mockRes = {
+        writableEnded: false,
+        destroyed: false,
+        write(str) {
+            chunks.push(str);
+            return true;
+        },
+        flush() {}
+    };
+
+    registerSseClient('user_sse_test_1', mockRes);
+    assert.equal(getConnectedClientCount('user_sse_test_1'), 1);
+    assert.equal(chunks.length, 1);
+    assert.match(chunks[0], /^event: connection:ready\ndata: /);
+
+    emitToUser('user_sse_test_1', 'message:new', {
+        handoverId: 'h1',
+        message: { _id: 'm1', body: 'On my way!' }
+    });
+    assert.equal(chunks.length, 2);
+    assert.match(chunks[1], /^event: message:new\ndata: /);
+    assert.equal(chunks[1].includes('On my way!'), true);
+
+    removeSseClient('user_sse_test_1', mockRes);
+    assert.equal(getConnectedClientCount('user_sse_test_1'), 0);
+});

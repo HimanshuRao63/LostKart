@@ -16,10 +16,17 @@
         selectedId: null,
         selectedDetail: null,
         isLoadingList: true,
-        isSending: false,
         ws: null,
+        wsPingTimer: null,
         wsRetryAttempt: 0,
         wsReconnectTimer: null,
+        wsSupported: true,
+        sseController: null,
+        sseConnected: false,
+        sseRetryAttempt: 0,
+        sseReconnectTimer: null,
+        hasConnectedRealtimeOnce: false,
+        fallbackSyncTimer: null,
         wsDestroyed: false,
         lastLocallyCompletedId: null
     };
@@ -84,19 +91,54 @@
         return `${String(code).slice(0, 3)} ${String(code).slice(3)}`;
     }
 
-    function mergeMessagesById(existing = [], incoming = []) {
-        const byId = new Map();
-        const extra = [];
-        for (const msg of [...existing, ...incoming]) {
+    function mergeMessagesById(existing = [], incoming = [], resolvedTempIds = null) {
+        const resolvedSet = new Set(Array.isArray(resolvedTempIds) ? resolvedTempIds.map(String) : []);
+        const serverById = new Map();
+        const incomingServerMsgs = [];
+
+        for (const msg of incoming) {
             if (!msg) continue;
-            if (msg._id) {
-                byId.set(String(msg._id), msg);
-            } else {
-                extra.push(msg);
+            if (msg.clientTempId) resolvedSet.add(String(msg.clientTempId));
+            if (msg._id && !msg.isOptimistic) {
+                serverById.set(String(msg._id), msg);
+                incomingServerMsgs.push(msg);
             }
         }
-        const merged = [...byId.values(), ...extra];
-        merged.sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
+
+        const pendingOptimistic = [];
+        for (const msg of existing) {
+            if (!msg) continue;
+            if (msg.isOptimistic) {
+                const key = String(msg.clientTempId || msg._id || '');
+                if (key && resolvedSet.has(key)) continue;
+
+                // Match against any incoming confirmed message with same role, body & close timestamp
+                const optTs = new Date(msg.createdAt || 0).getTime();
+                const matchedServer = incomingServerMsgs.some((srv) => {
+                    if (srv.senderRole !== msg.senderRole) return false;
+                    if (srv.body !== msg.body) return false;
+                    const srvTs = new Date(srv.createdAt || 0).getTime();
+                    return Math.abs(srvTs - optTs) < 30000;
+                });
+                if (!matchedServer) {
+                    pendingOptimistic.push(msg);
+                }
+                continue;
+            }
+            if (msg._id && !serverById.has(String(msg._id))) {
+                serverById.set(String(msg._id), msg);
+            }
+        }
+
+        const merged = [...serverById.values(), ...pendingOptimistic];
+        merged.sort((a, b) => {
+            const diff = new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+            if (diff !== 0) return diff;
+            if (Boolean(a.isOptimistic) !== Boolean(b.isOptimistic)) {
+                return a.isOptimistic ? 1 : -1;
+            }
+            return 0;
+        });
         return merged;
     }
 
@@ -107,7 +149,11 @@
             Authorization: `Bearer ${token}`,
             ...(options.headers || {})
         };
-        const res = await fetch(`/api/handovers${path}`, { ...options, headers });
+        const res = await fetch(`/api/handovers${path}`, {
+            cache: 'no-store',
+            ...options,
+            headers
+        });
         const data = await res.json().catch(() => ({}));
         return { res, data };
     }
@@ -526,7 +572,7 @@
         }
     }
 
-    function renderMessages(detail) {
+    function renderMessages(detail, { forceScrollBottom = false } = {}) {
         const container = document.getElementById('handoverMessages');
         const quickBar = document.getElementById('quickRepliesBar');
         const composer = document.getElementById('handoverComposerForm');
@@ -539,7 +585,8 @@
 
         if (!container) return;
         const wasNearBottom =
-            container.scrollHeight - container.scrollTop - container.clientHeight < 80 ||
+            forceScrollBottom ||
+            container.scrollHeight - container.scrollTop - container.clientHeight < 120 ||
             container.children.length === 0;
 
         container.innerHTML = '';
@@ -564,7 +611,7 @@
 
             const isMine = msg.senderRole === detail.viewerRole;
             const row = document.createElement('div');
-            row.className = `chat-msg-row ${isMine ? 'is-mine' : 'is-theirs'}`;
+            row.className = `chat-msg-row ${isMine ? 'is-mine' : 'is-theirs'}${msg.isOptimistic ? ' is-optimistic' : ''}`;
 
             const bubble = document.createElement('div');
             bubble.className = 'chat-bubble';
@@ -578,7 +625,7 @@
 
             const time = document.createElement('time');
             time.className = 'chat-time tabular-num';
-            time.textContent = formatShortTime(msg.createdAt);
+            time.textContent = msg.isOptimistic ? 'Sending...' : formatShortTime(msg.createdAt);
 
             head.append(author, time);
 
@@ -706,42 +753,94 @@
     }
 
     async function handleSendMessage(rawText) {
-        if (!state.selectedId || state.isSending) return;
+        const targetHandoverId = state.selectedId;
+        if (!targetHandoverId) return;
         const body = String(rawText || '').trim();
         if (!body) return;
 
         const inputEl = document.getElementById('handoverMessageInput');
-        const sendBtn = document.getElementById('handoverSendBtn');
-        state.isSending = true;
-        if (sendBtn) sendBtn.disabled = true;
+        const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const nowIso = new Date().toISOString();
+
+        // Optimistically render the message immediately so sending feels instantaneous
+        if (inputEl) {
+            inputEl.value = '';
+            inputEl.focus();
+        }
+
+        if (state.selectedDetail && String(state.selectedDetail._id) === String(targetHandoverId)) {
+            const optimisticMsg = {
+                _id: tempId,
+                clientTempId: tempId,
+                senderRole: state.selectedDetail.viewerRole,
+                senderName: 'You',
+                body,
+                createdAt: nowIso,
+                isOptimistic: true
+            };
+            state.selectedDetail = {
+                ...state.selectedDetail,
+                lastMessage: optimisticMsg,
+                updatedAt: nowIso,
+                messages: [...(state.selectedDetail.messages || []), optimisticMsg]
+            };
+            upsertSummaryFromDetail(state.selectedDetail);
+            renderThreadList();
+            renderMessages(state.selectedDetail, { forceScrollBottom: true });
+        }
+
+        const rollbackOptimistic = () => {
+            if (state.selectedDetail && String(state.selectedDetail._id) === String(targetHandoverId)) {
+                const remaining = (state.selectedDetail.messages || []).filter(
+                    (m) => String(m._id) !== tempId && String(m.clientTempId || '') !== tempId
+                );
+                state.selectedDetail = {
+                    ...state.selectedDetail,
+                    messages: remaining,
+                    lastMessage: remaining.length > 0 ? remaining[remaining.length - 1] : null
+                };
+                upsertSummaryFromDetail(state.selectedDetail);
+                renderThreadList();
+                renderMessages(state.selectedDetail);
+            }
+            if (inputEl && !inputEl.value.trim()) {
+                inputEl.value = body;
+                inputEl.focus();
+            }
+        };
 
         try {
-            const { res, data } = await apiFetch(`/${encodeURIComponent(state.selectedId)}/messages`, {
+            const { res, data } = await apiFetch(`/${encodeURIComponent(targetHandoverId)}/messages`, {
                 method: 'POST',
-                body: JSON.stringify({ body })
+                body: JSON.stringify({ body, clientTempId: tempId })
             });
             if (!res.ok) {
+                rollbackOptimistic();
                 notify(data.message || 'Could not send message.', 'error');
                 return;
             }
 
-            if (inputEl) inputEl.value = '';
             if (data.handover) {
-                if (state.selectedDetail && String(state.selectedDetail._id) === String(data.handover._id)) {
-                    data.handover.messages = mergeMessagesById(state.selectedDetail.messages, data.handover.messages);
+                const isStillSelected =
+                    state.selectedDetail && String(state.selectedDetail._id) === String(data.handover._id);
+                if (isStillSelected) {
+                    data.handover.messages = mergeMessagesById(
+                        state.selectedDetail.messages,
+                        data.handover.messages,
+                        [tempId]
+                    );
+                    state.selectedDetail = data.handover;
                 }
-                state.selectedDetail = data.handover;
                 upsertSummaryFromDetail(data.handover);
                 updateAlertBanner();
                 renderThreadList();
-                renderActiveWorkspace();
+                if (isStillSelected) {
+                    renderMessages(state.selectedDetail, { forceScrollBottom: true });
+                }
             }
         } catch (err) {
+            rollbackOptimistic();
             notify('Network error while sending message.', 'error');
-        } finally {
-            state.isSending = false;
-            if (sendBtn) sendBtn.disabled = false;
-            if (inputEl) inputEl.focus();
         }
     }
 
@@ -874,34 +973,102 @@
     }
 
     /* =========================================================
-       AUTHENTICATED WEBSOCKET CLIENT WITH AUTO-RECONNECT
+       REAL-TIME DUAL TRANSPORT: WEBSOCKET + AUTHENTICATED SSE
        ========================================================= */
+    function isRealtimeConnected() {
+        return (
+            Boolean(state.ws && state.ws.readyState === WebSocket.OPEN) ||
+            Boolean(state.sseConnected)
+        );
+    }
+
     function setReconnectNotice(visible) {
         const notice = document.getElementById('handoverReconnectNotice');
         if (notice) notice.hidden = !visible;
+    }
+
+    function stopFallbackSync() {
+        if (state.fallbackSyncTimer) {
+            clearInterval(state.fallbackSyncTimer);
+            state.fallbackSyncTimer = null;
+        }
+    }
+
+    function startFallbackSyncIfNeeded() {
+        if (state.wsDestroyed || isRealtimeConnected() || state.fallbackSyncTimer) return;
+        state.fallbackSyncTimer = setInterval(() => {
+            if (state.wsDestroyed || isRealtimeConnected()) {
+                stopFallbackSync();
+                return;
+            }
+            if (document.visibilityState === 'hidden') return;
+            if (state.activeDashTab === 'handovers' && state.selectedId) {
+                loadHandoverDetail(state.selectedId, { markAsRead: true });
+            } else {
+                loadHandoversList(false);
+            }
+        }, 4000);
+    }
+
+    function syncAfterRealtimeReconnect() {
+        loadHandoversList(false);
+        if (state.selectedId) {
+            loadHandoverDetail(state.selectedId, { markAsRead: state.activeDashTab === 'handovers' });
+        }
+    }
+
+    function handleRealtimePacket(packet) {
+        if (!packet || !packet.type) return;
+        if (
+            packet.type === 'handover:created' ||
+            packet.type === 'handover:updated' ||
+            packet.type === 'message:new' ||
+            packet.type === 'contact:updated' ||
+            packet.type === 'handover:completed'
+        ) {
+            applyIncomingHandoverEvent(packet.type, packet.data);
+        }
     }
 
     function applyIncomingHandoverEvent(eventType, payload) {
         const incoming = payload && payload.handover;
         if (!incoming || !incoming._id) return;
 
-        const isViewingThread =
-            state.activeDashTab === 'handovers' && String(state.selectedId) === String(incoming._id);
+        const resolvedTempIds =
+            payload && payload.message && payload.message.clientTempId
+                ? [payload.message.clientTempId]
+                : [];
 
-        if (isViewingThread) {
+        const isSelectedThread = String(state.selectedId) === String(incoming._id);
+        const isViewingThread = state.activeDashTab === 'handovers' && isSelectedThread;
+
+        if (isSelectedThread) {
             const merged = state.selectedDetail
-                ? mergeMessagesById(state.selectedDetail.messages, incoming.messages || [])
+                ? mergeMessagesById(state.selectedDetail.messages, incoming.messages || [], resolvedTempIds)
                 : incoming.messages || [];
             incoming.messages = merged;
             state.selectedDetail = incoming;
-            apiFetch(`/${encodeURIComponent(incoming._id)}/read`, { method: 'PATCH' }).catch(() => {});
+        }
+
+        if (isViewingThread) {
+            const isOwnMessage =
+                eventType === 'message:new' &&
+                payload.message &&
+                payload.message.senderRole === incoming.viewerRole;
+            if (!isOwnMessage) {
+                apiFetch(`/${encodeURIComponent(incoming._id)}/read`, { method: 'PATCH' }).catch(() => {});
+            }
         }
 
         upsertSummaryFromDetail(incoming);
         updateAlertBanner();
         renderThreadList();
         if (isViewingThread) {
-            renderActiveWorkspace();
+            if (eventType === 'message:new') {
+                renderMessages(state.selectedDetail);
+            } else {
+                renderActiveWorkspace();
+            }
         }
 
         if (eventType === 'handover:created') {
@@ -924,65 +1091,209 @@
         }
     }
 
+    function stopSseStream() {
+        clearTimeout(state.sseReconnectTimer);
+        state.sseReconnectTimer = null;
+        if (state.sseController) {
+            try {
+                state.sseController.abort();
+            } catch (_) {
+                // Ignore abort errors
+            }
+            state.sseController = null;
+        }
+        state.sseConnected = false;
+    }
+
+    async function connectSseStream() {
+        const token = getToken();
+        if (!token || state.wsDestroyed) return;
+        if (state.ws && state.ws.readyState === WebSocket.OPEN) return;
+        if (state.sseController) return;
+
+        const controller = new AbortController();
+        state.sseController = controller;
+
+        try {
+            const res = await fetch('/api/handovers/stream', {
+                method: 'GET',
+                headers: {
+                    Authorization: `Bearer ${token}`,
+                    Accept: 'text/event-stream'
+                },
+                cache: 'no-store',
+                signal: controller.signal
+            });
+
+            if (res.status === 401 || res.status === 403) {
+                state.sseController = null;
+                return;
+            }
+
+            const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+            if (!res.ok || !res.body || !contentType.includes('text/event-stream')) {
+                throw new Error(`SSE unavailable (${res.status})`);
+            }
+
+            const wasReconnect = state.hasConnectedRealtimeOnce;
+            state.sseConnected = true;
+            state.sseRetryAttempt = 0;
+            state.hasConnectedRealtimeOnce = true;
+            stopFallbackSync();
+            setReconnectNotice(false);
+
+            if (wasReconnect) {
+                syncAfterRealtimeReconnect();
+            }
+
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder('utf-8');
+            let buffer = '';
+
+            while (!state.wsDestroyed) {
+                const { value, done } = await reader.read();
+                if (done) break;
+
+                buffer += decoder.decode(value, { stream: true });
+                const frames = buffer.split(/\r?\n\r?\n/);
+                buffer = frames.pop() || '';
+
+                for (const frame of frames) {
+                    if (!frame || frame.startsWith(':')) continue;
+                    const dataLines = [];
+                    for (const line of frame.split(/\r?\n/)) {
+                        if (line.startsWith('data:')) {
+                            dataLines.push(line.slice(5).trimStart());
+                        }
+                    }
+                    if (dataLines.length === 0) continue;
+                    try {
+                        const packet = JSON.parse(dataLines.join('\n'));
+                        handleRealtimePacket(packet);
+                    } catch (_) {
+                        // Ignore malformed SSE payload
+                    }
+                }
+            }
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+        } finally {
+            if (state.sseController === controller) {
+                state.sseController = null;
+            }
+            const wasConnected = state.sseConnected;
+            state.sseConnected = false;
+
+            if (!state.wsDestroyed && !(state.ws && state.ws.readyState === WebSocket.OPEN)) {
+                state.sseRetryAttempt = wasConnected ? 0 : state.sseRetryAttempt + 1;
+                if (state.sseRetryAttempt >= 2) {
+                    setReconnectNotice(true);
+                    startFallbackSyncIfNeeded();
+                }
+                const delay = wasConnected
+                    ? 1000
+                    : Math.min(10000, 1000 * Math.pow(2, Math.min(state.sseRetryAttempt, 4)));
+                clearTimeout(state.sseReconnectTimer);
+                state.sseReconnectTimer = setTimeout(connectSseStream, delay);
+            }
+        }
+    }
+
     function connectWebSocket() {
         const token = getToken();
         if (!token || state.wsDestroyed) return;
+        if (!state.wsSupported) {
+            connectSseStream();
+            return;
+        }
         if (state.ws && (state.ws.readyState === WebSocket.OPEN || state.ws.readyState === WebSocket.CONNECTING)) {
             return;
         }
 
         const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const wsUrl = `${protocol}//${window.location.host}/ws/handovers?token=${encodeURIComponent(token)}`;
+        let openedOnce = false;
 
         try {
             const ws = new WebSocket(wsUrl);
             state.ws = ws;
 
             ws.addEventListener('open', () => {
-                const wasReconnect = state.wsRetryAttempt > 0;
+                openedOnce = true;
+                const wasReconnect = state.hasConnectedRealtimeOnce;
                 state.wsRetryAttempt = 0;
+                state.hasConnectedRealtimeOnce = true;
+                stopSseStream();
+                stopFallbackSync();
                 setReconnectNotice(false);
-                if (wasReconnect) {
-                    loadHandoversList(false);
-                    if (state.selectedId) {
-                        loadHandoverDetail(state.selectedId, { markAsRead: state.activeDashTab === 'handovers' });
+
+                clearInterval(state.wsPingTimer);
+                state.wsPingTimer = setInterval(() => {
+                    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+                        try {
+                            state.ws.send(JSON.stringify({ type: 'ping' }));
+                        } catch (_) {
+                            // Ignore
+                        }
                     }
+                }, 25000);
+
+                if (wasReconnect) {
+                    syncAfterRealtimeReconnect();
                 }
             });
 
             ws.addEventListener('message', (evt) => {
                 try {
                     const packet = JSON.parse(evt.data);
-                    if (!packet || !packet.type) return;
-                    if (
-                        packet.type === 'handover:created' ||
-                        packet.type === 'handover:updated' ||
-                        packet.type === 'message:new' ||
-                        packet.type === 'contact:updated' ||
-                        packet.type === 'handover:completed'
-                    ) {
-                        applyIncomingHandoverEvent(packet.type, packet.data);
-                    }
+                    handleRealtimePacket(packet);
                 } catch (_) {
                     // Ignore malformed frames
                 }
             });
 
             ws.addEventListener('close', (evt) => {
+                clearInterval(state.wsPingTimer);
+                state.wsPingTimer = null;
                 state.ws = null;
                 if (state.wsDestroyed || evt.code === 4001) return;
-                setReconnectNotice(true);
-                const delay = Math.min(15000, 1000 * Math.pow(2, state.wsRetryAttempt));
+
+                // If WebSocket failed before ever opening (e.g. HTTP-only proxy like Vercel),
+                // switch immediately to the authenticated SSE push stream over /api/handovers/stream
+                if (!openedOnce && !state.hasConnectedRealtimeOnce) {
+                    state.wsSupported = false;
+                    connectSseStream();
+                    return;
+                }
+
                 state.wsRetryAttempt += 1;
+                if (state.wsRetryAttempt >= 2) {
+                    setReconnectNotice(true);
+                    startFallbackSyncIfNeeded();
+                    connectSseStream();
+                    return;
+                }
+
+                const delay = Math.min(10000, 1000 * Math.pow(2, state.wsRetryAttempt));
                 clearTimeout(state.wsReconnectTimer);
                 state.wsReconnectTimer = setTimeout(connectWebSocket, delay);
             });
 
             ws.addEventListener('error', () => {
-                // Close handler manages exponential backoff reconnect
+                // Close handler manages automatic SSE fallback or backoff reconnect
             });
         } catch (_) {
-            // Fallback to REST seamlessly
+            state.wsSupported = false;
+            connectSseStream();
+        }
+    }
+
+    function ensureRealtimeConnection() {
+        if (state.wsDestroyed || isRealtimeConnected()) return;
+        if (state.wsSupported) {
+            connectWebSocket();
+        } else {
+            connectSseStream();
         }
     }
 
@@ -1110,9 +1421,26 @@
             }
         });
 
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                ensureRealtimeConnection();
+                if (state.activeDashTab === 'handovers' && state.selectedId) {
+                    loadHandoverDetail(state.selectedId, { markAsRead: true });
+                }
+            }
+        });
+
+        window.addEventListener('online', () => {
+            ensureRealtimeConnection();
+            syncAfterRealtimeReconnect();
+        });
+
         window.addEventListener('beforeunload', () => {
             state.wsDestroyed = true;
+            clearInterval(state.wsPingTimer);
             clearTimeout(state.wsReconnectTimer);
+            stopSseStream();
+            stopFallbackSync();
             if (state.ws) state.ws.close();
         });
 

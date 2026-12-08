@@ -1276,6 +1276,11 @@ tr:hover {
     background: #001f3f;
     border-color: #001f3f;
     color: #f8fafc;
+    transition: opacity 0.16s ease;
+}
+
+.chat-msg-row.is-optimistic .chat-bubble {
+    opacity: 0.72;
 }
 
 .chat-msg-row.is-theirs .chat-bubble {
