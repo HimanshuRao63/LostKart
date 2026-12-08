@@ -47,4 +47,8 @@ const claimSchema = new mongoose.Schema({
     }
 }, { timestamps: true });
 
+claimSchema.index({ claimantId: 1, createdAt: -1 });
+claimSchema.index({ itemId: 1, status: 1 });
+claimSchema.index({ createdAt: -1 });
+
 module.exports = mongoose.model('Claim', claimSchema);

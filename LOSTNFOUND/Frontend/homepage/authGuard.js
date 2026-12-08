@@ -45,71 +45,129 @@
 
     // 2. Clear session data / reset JWT token and redirect to login page
     function redirectToLogin() {
-        // Reset/remove all token and user keys from localStorage
         localStorage.removeItem("token");
         localStorage.removeItem("jwt_token");
         localStorage.removeItem("authToken");
         localStorage.removeItem("lostkartUser");
         localStorage.removeItem("user");
         localStorage.removeItem("currentUser");
+        try {
+            sessionStorage.removeItem("lk_auth_verified_v1");
+        } catch (_) {
+            // ignore storage errors
+        }
 
-        // Redirect safely using replace to clear history stack
         window.location.replace(getLoginUrl());
     }
 
-    // 3. Check if token exists before the page even renders
+    // Fast synchronous JWT structure & expiry check (0ms, no network stall)
+    function parseJwtPayload(rawToken) {
+        try {
+            const parts = String(rawToken || "").split(".");
+            if (parts.length !== 3) return null;
+            const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+            const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+            return JSON.parse(atob(padded));
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function isTokenStructurallyValid(rawToken) {
+        const payload = parseJwtPayload(rawToken);
+        if (!payload || typeof payload !== "object") return false;
+        if (payload.exp && Number(payload.exp) * 1000 <= Date.now()) {
+            return false;
+        }
+        return true;
+    }
+
+    function wasRecentlyVerified(rawToken) {
+        try {
+            const raw = sessionStorage.getItem("lk_auth_verified_v1");
+            if (!raw) return false;
+            const parsed = JSON.parse(raw);
+            return (
+                parsed &&
+                parsed.sig === rawToken.slice(-16) &&
+                Date.now() - Number(parsed.at || 0) < 60000
+            );
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function markVerified(rawToken) {
+        try {
+            sessionStorage.setItem(
+                "lk_auth_verified_v1",
+                JSON.stringify({ sig: rawToken.slice(-16), at: Date.now() })
+            );
+        } catch (_) {
+            // ignore storage errors
+        }
+    }
+
+    // 3. Check token immediately before first paint
     const token = getJwtToken();
-    if (!token) {
+    if (!token || !isTokenStructurallyValid(token)) {
         redirectToLogin();
         return;
     }
 
-    // 4. Verify the token with your backend (with timeout for weak/offline networks)
-    const authController = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const authTimeout = authController
-        ? setTimeout(function () {
-              authController.abort();
-          }, 3200)
-        : null;
+    // Reveal page IMMEDIATELY (0ms blank screen!) while verifying token asynchronously
+    document.documentElement.style.visibility = "visible";
 
-    fetch("/api/auth/verify", {
-        method: "GET",
-        headers: {
-            "Authorization": "Bearer " + token,
-            "Content-Type": "application/json"
-        },
-        signal: authController ? authController.signal : undefined
-    })
-        .then(function (response) {
-            if (authTimeout) clearTimeout(authTimeout);
-            if (response.status === 401 || response.status === 403) {
-                // Token is genuinely invalid or expired
-                redirectToLogin();
-            } else {
-                // Valid token or temporary 5xx server hiccup — show page cleanly
-                document.documentElement.style.visibility = "visible";
-            }
+    function verifyTokenInBackground(activeToken, force) {
+        if (!activeToken) {
+            redirectToLogin();
+            return;
+        }
+        if (!force && wasRecentlyVerified(activeToken)) {
+            return;
+        }
+        const authController = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const authTimeout = authController
+            ? setTimeout(function () {
+                  authController.abort();
+              }, 3500)
+            : null;
+
+        fetch("/api/auth/verify", {
+            method: "GET",
+            headers: {
+                "Authorization": "Bearer " + activeToken,
+                "Content-Type": "application/json"
+            },
+            signal: authController ? authController.signal : undefined
         })
-        .catch(function (error) {
-            if (authTimeout) clearTimeout(authTimeout);
-            console.warn("Auth verify deferred (weak/offline network):", error && error.name);
-            // Fallback: allow cached session to open and fill forms offline
-            document.documentElement.style.visibility = "visible";
-        });
+            .then(function (response) {
+                if (authTimeout) clearTimeout(authTimeout);
+                if (response.status === 401 || response.status === 403) {
+                    redirectToLogin();
+                } else if (response.ok) {
+                    markVerified(activeToken);
+                }
+            })
+            .catch(function () {
+                if (authTimeout) clearTimeout(authTimeout);
+                // Keep cached session working smoothly offline / on weak networks
+            });
+    }
+
+    verifyTokenInBackground(token, false);
 
     // 5. Prevent pressing the browser Back button after logging out
     window.addEventListener("pageshow", function (event) {
-    if (!getJwtToken()) {
-        redirectToLogin();
-        return;
-    }
-    if (event.persisted) {
-        // Re-verify on bfcache restore
-        fetch("/api/auth/verify", {
-            headers: { "Authorization": "Bearer " + getJwtToken() }
-        }).then(r => { if (!r.ok) redirectToLogin(); });
-    }
-});
+        const current = getJwtToken();
+        if (!current || !isTokenStructurallyValid(current)) {
+            redirectToLogin();
+            return;
+        }
+        if (event.persisted) {
+            verifyTokenInBackground(current, true);
+        }
+    });
 
     // 6. Global Logout Handler: Listen to clicks on any logout element across any page
     document.addEventListener("click", function (e) {

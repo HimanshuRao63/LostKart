@@ -38,7 +38,7 @@ function escapeHtml(text) {
     if (text === null || text === undefined) return '';
     const div = document.createElement('div');
     div.textContent = String(text);
-    return div.innerHTML;
+    return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function formatCategory(cat) {
@@ -334,12 +334,36 @@ function renderPendingItems() {
             const statusType = String(item.status || 'found').toLowerCase();
             const typeIcon = statusType === 'lost' ? 'fa-circle-exclamation' : 'fa-hand-holding-heart';
             const typeLabel = statusType === 'lost' ? 'Lost Report' : 'Found Item';
-            const reporterName = item.reportedBy
-                ? escapeHtml(item.reportedBy.name || 'Unknown')
+            const rawReporter = item.reportedBy;
+            const reporterObj = rawReporter && typeof rawReporter === 'object' ? rawReporter : null;
+            const rawReporterId = reporterObj && (reporterObj._id || reporterObj.id)
+                ? String(reporterObj._id || reporterObj.id)
+                : typeof rawReporter === 'string'
+                  ? rawReporter
+                  : '';
+            const directoryUser = rawReporterId
+                ? adminState.users.find((u) => String(u._id || u.id || '') === rawReporterId)
+                : null;
+            const reporter = directoryUser
+                ? { ...(reporterObj || {}), ...directoryUser }
+                : reporterObj;
+
+            const reporterId = reporter && (reporter._id || reporter.id)
+                ? String(reporter._id || reporter.id)
+                : rawReporterId;
+            const reporterName = reporter
+                ? escapeHtml(reporter.name || 'Unknown')
                 : 'Not recorded';
-            const reporterSub = item.reportedBy
-                ? escapeHtml(item.reportedBy.rollNo || item.reportedBy.email || '')
+            const reporterRoll = reporter && (reporter.rollNo || reporter.rollno)
+                ? String(reporter.rollNo || reporter.rollno)
                 : '';
+            const reporterSub = reporter
+                ? escapeHtml(reporterRoll || reporter.email || '')
+                : '';
+            const reporterIsAdmin = Boolean(reporter && String(reporter.role || '').toLowerCase() === 'admin');
+            const reporterIsBlocked = Boolean(reporter && reporter.isBlocked);
+            const canBlockReporter = Boolean(reporterId && !reporterIsAdmin && !reporterIsBlocked);
+            const canUnblockReporter = Boolean(reporterId && !reporterIsAdmin && reporterIsBlocked);
 
             return `
                 <tr>
@@ -371,6 +395,8 @@ function renderPendingItems() {
                     <td data-label="Reported By">
                         <span class="reporter-name">${reporterName}</span>
                         ${reporterSub ? `<span class="reporter-sub">${reporterSub}</span>` : ''}
+                        ${reporterIsAdmin ? `<span class="user-role-tag" style="margin-top:4px;display:inline-block;">Admin</span>` : ''}
+                        ${reporterIsBlocked ? `<span class="reporter-blocked-tag"><i class="fa-solid fa-ban"></i> Blocked</span>` : ''}
                     </td>
                     <td data-label="Actions">
                         <div class="action-stack">
@@ -383,6 +409,17 @@ function renderPendingItems() {
                             <button type="button" class="action-btn action-btn-danger" data-moderate-id="${escapeHtml(item._id)}" data-moderate-status="rejected" data-item-title="${title}">
                                 <i class="fa-solid fa-xmark"></i> Reject
                             </button>
+                            ${
+                                canBlockReporter
+                                    ? `<button type="button" class="action-btn action-btn-block-spammer" data-block-spammer-id="${escapeHtml(reporterId)}" data-user-name="${reporterName}" data-user-roll="${escapeHtml(reporterRoll)}" data-item-title="${title}">
+                                           <i class="fa-solid fa-user-slash"></i> Block Spammer
+                                       </button>`
+                                    : canUnblockReporter
+                                      ? `<button type="button" class="action-btn action-btn-secondary" data-user-block-id="${escapeHtml(reporterId)}" data-next-blocked="false" data-user-name="${reporterName}" data-user-roll="${escapeHtml(reporterRoll)}">
+                                             <i class="fa-solid fa-unlock"></i> Unblock User
+                                         </button>`
+                                      : ''
+                            }
                         </div>
                     </td>
                 </tr>
@@ -977,11 +1014,11 @@ async function executeDeleteItem(id) {
     }
 }
 
-async function executeToggleUserBlock(userId, isBlocked, blockReason = '') {
+async function executeToggleUserBlock(userId, isBlocked, blockReason = '', rejectPending = false) {
     try {
         const res = await adminFetch(`/users/${userId}/block`, {
             method: 'PATCH',
-            body: JSON.stringify({ isBlocked, blockReason })
+            body: JSON.stringify({ isBlocked, blockReason, rejectPending })
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
@@ -1172,6 +1209,29 @@ document.addEventListener('DOMContentLoaded', () => {
                 danger: true,
                 requireReason: false,
                 onConfirm: () => executeDeleteItem(id)
+            });
+            return;
+        }
+
+        const blockSpammerBtn = e.target.closest('[data-block-spammer-id]');
+        if (blockSpammerBtn) {
+            const userId = blockSpammerBtn.getAttribute('data-block-spammer-id');
+            const userName = blockSpammerBtn.getAttribute('data-user-name') || 'this user';
+            const userRoll = blockSpammerBtn.getAttribute('data-user-roll') || '';
+            const itemTitle = blockSpammerBtn.getAttribute('data-item-title') || 'this submission';
+            const label = userRoll && userRoll !== 'N/A' ? `${userName} (${userRoll})` : userName;
+
+            openActionModal({
+                title: 'Block Spammer & Reject Pending',
+                message: `Block ${label} and reject their pending submission(s) including "${itemTitle}"? They will no longer be able to log in and all their listings will be hidden.`,
+                confirmText: 'Block Spammer',
+                danger: true,
+                showReason: true,
+                requireReason: false,
+                reasonLabel: 'Block / Rejection Reason (optional)',
+                reasonPlaceholder: 'e.g., Spam submission, fake report, or abusive content...',
+                presets: ['Spam submission', 'Fake or duplicate reports', 'Inappropriate content', 'Policy violation'],
+                onConfirm: (reason) => executeToggleUserBlock(userId, true, reason || 'Spam submission', true)
             });
             return;
         }

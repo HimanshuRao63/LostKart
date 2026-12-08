@@ -12,30 +12,57 @@ const resolvedCountEl = document.getElementById("resolvedCount");
 // Global state holding reports
 let reports = [];
 
+function getReportsCacheKey(token) {
+    try {
+        const rawUser = localStorage.getItem("lostkartUser");
+        if (rawUser) {
+            const parsed = JSON.parse(rawUser);
+            const uid = parsed && (parsed._id || parsed.id || parsed.email);
+            if (uid) return `my_reports_${String(uid).slice(0, 32)}`;
+        }
+    } catch (_) {
+        // fallback to token suffix
+    }
+    return `my_reports_${String(token || "").slice(-12)}`;
+}
+
 /**
- * 1. Fetch reports from backend API
+ * 1. Fetch reports from backend API (Stale-While-Revalidate instant cache + live refresh)
  */
 async function loadReports() {
+    // Check all common token key names used in login scripts
+    const token =
+        localStorage.getItem("token") ||
+        localStorage.getItem("jwt_token") ||
+        localStorage.getItem("authToken");
+
+    if (!token) {
+        reportTable.innerHTML = "";
+        noResults.style.display = "block";
+        noResults.textContent = "Please log in to view your submitted reports.";
+        return;
+    }
+
+    const net = window.LostKartNet;
+    const containerEl = document.querySelector(".container");
+    if (net && containerEl) {
+        net.mountOutboxBanner(containerEl);
+    }
+
+    const cacheKey = getReportsCacheKey(token);
+    const cached = net ? net.loadApiCache(cacheKey) : null;
+    let renderedFromCache = false;
+    let cachedSnapshot = "";
+
+    if (Array.isArray(cached)) {
+        reports = cached;
+        cachedSnapshot = JSON.stringify(cached);
+        renderedFromCache = true;
+        updateSummaryCards(reports, true);
+        handleFilter();
+    }
+
     try {
-        // Check all common token key names used in login scripts
-        const token =
-            localStorage.getItem("token") ||
-            localStorage.getItem("jwt_token") ||
-            localStorage.getItem("authToken");
-
-        if (!token) {
-            reportTable.innerHTML = "";
-            noResults.style.display = "block";
-            noResults.textContent = "Please log in to view your submitted reports.";
-            return;
-        }
-
-        const net = window.LostKartNet;
-        const containerEl = document.querySelector(".container");
-        if (net && containerEl) {
-            net.mountOutboxBanner(containerEl);
-        }
-
         const fetcher = net
             ? net.resilientFetch(
                   "/api/items/my-reports",
@@ -66,7 +93,7 @@ async function loadReports() {
         const itemsArray = Array.isArray(rawData) ? rawData : (rawData.items || rawData.data || []);
 
         // Safely map database fields (handling reported items & user-submitted claims)
-        reports = itemsArray.map(item => {
+        const freshReports = itemsArray.map(item => {
             const isClaimRecord =
                 String(item.recordKind || "").toLowerCase() === "claim" ||
                 String(item.status || "").toLowerCase() === "claimed";
@@ -123,18 +150,18 @@ async function loadReports() {
             };
         });
 
-        if (net) net.saveApiCache("my_reports", reports);
-        updateSummaryCards(reports);
-        renderTable(reports);
+        reports = freshReports;
+        if (net) net.saveApiCache(cacheKey, freshReports);
+
+        const freshSnapshot = JSON.stringify(freshReports);
+        if (!renderedFromCache || freshSnapshot !== cachedSnapshot) {
+            updateSummaryCards(reports, renderedFromCache);
+            handleFilter();
+        }
 
     } catch (err) {
         console.warn("Error loading dashboard data:", err);
-        const net = window.LostKartNet;
-        const cached = net ? net.loadApiCache("my_reports") : null;
-        if (Array.isArray(cached) && cached.length > 0) {
-            reports = cached;
-            updateSummaryCards(reports);
-            renderTable(reports);
+        if (renderedFromCache) {
             if (typeof showToast === "function") {
                 showToast("Showing your saved reports while connection recovers.", "info");
             }
@@ -151,11 +178,11 @@ window.refreshDashboardReports = loadReports;
 /**
  * 2. Update summary card counts (with smooth count-up animation)
  */
-function animateKpi(el, target) {
+function animateKpi(el, target, instant = false) {
     if (!el) return;
     const safeTarget = Math.max(0, Number(target) || 0);
     const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || safeTarget === 0) {
+    if (instant || reduced || safeTarget === 0) {
         el.textContent = String(safeTarget);
         return;
     }
@@ -170,16 +197,17 @@ function animateKpi(el, target) {
     requestAnimationFrame(tick);
 }
 
-function updateSummaryCards(data) {
-    animateKpi(totalCountEl, data.length);
-    animateKpi(pendingCountEl, data.filter(r => r.status.toLowerCase() === "pending").length);
-    animateKpi(approvedCountEl, data.filter(r => r.status.toLowerCase() === "approved").length);
+function updateSummaryCards(data, instant = false) {
+    animateKpi(totalCountEl, data.length, instant);
+    animateKpi(pendingCountEl, data.filter(r => r.status.toLowerCase() === "pending").length, instant);
+    animateKpi(approvedCountEl, data.filter(r => r.status.toLowerCase() === "approved").length, instant);
     animateKpi(
         resolvedCountEl,
         data.filter(r => {
             const st = r.status.toLowerCase();
             return st === "claimed" || st === "resolved" || st === "returned";
-        }).length
+        }).length,
+        instant
     );
 }
 

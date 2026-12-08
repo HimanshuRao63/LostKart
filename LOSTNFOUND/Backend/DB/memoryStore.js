@@ -405,7 +405,7 @@ function createMemoryStore({ seed = true } = {}) {
                 .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
                 .map((item) => ({
                     ...item,
-                    reportedBy: populateReporter(item.reportedBy, ['name', 'email', 'phone', 'rollNo'])
+                    reportedBy: populateReporter(item.reportedBy, ['name', 'email', 'phone', 'rollNo', 'role', 'isBlocked'])
                 }));
         },
 
@@ -415,7 +415,7 @@ function createMemoryStore({ seed = true } = {}) {
                 .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
                 .map((item) => ({
                     ...item,
-                    reportedBy: populateReporter(item.reportedBy, ['name', 'email', 'phone', 'rollNo'])
+                    reportedBy: populateReporter(item.reportedBy, ['name', 'email', 'phone', 'rollNo', 'role', 'isBlocked'])
                 }));
         },
 
@@ -452,6 +452,26 @@ function createMemoryStore({ seed = true } = {}) {
                     item.isVisible = false;
                 }
             }
+        },
+
+        rejectPendingItemsByUser(userId, rejectionReason = 'Account blocked for spam submissions.') {
+            const targetId = String(userId);
+            let count = 0;
+            const now = new Date();
+            for (const item of items) {
+                if (
+                    item.reportedBy &&
+                    String(item.reportedBy) === targetId &&
+                    (!item.verificationStatus || item.verificationStatus === 'pending')
+                ) {
+                    item.verificationStatus = 'rejected';
+                    item.isVisible = false;
+                    item.rejectionReason = rejectionReason;
+                    item.updatedAt = now;
+                    count += 1;
+                }
+            }
+            return count;
         },
 
         createClaim(data) {

@@ -13,7 +13,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 ├── README.md                                     # Project overview
 └── LOSTNFOUND/
     ├── Backend/
-    │   ├── server.js                             # Express + HTTP/WebSocket entry point, gzip/CORS, inline user routes, static host
+    │   ├── server.js                             # Express + HTTP/WebSocket entry point, Brotli/gzip compression, smart static caching, CORS, inline user routes
     │   ├── package.json                          # Legacy backend manifest mirroring root dependencies
     │   ├── DB/
     │   │   ├── db.js                             # Mongoose connector with graceful fallback to memoryStore
@@ -22,8 +22,8 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
     │   │   └── memoryStore.test.js               # node:test suite for memoryStore operations
     │   ├── models/
     │   │   ├── user.js                           # Mongoose User schema (identity, password policy, role, block, reset OTP)
-    │   │   ├── item.js                           # Mongoose Item schema (lost/found report, moderation, returned status & visibility)
-    │   │   ├── claim.js                          # Mongoose Claim schema (5 ownership proof fields & admin decision)
+    │   │   ├── item.js                           # Mongoose Item schema (lost/found report, moderation, returned status, visibility & compound indexes)
+    │   │   ├── claim.js                          # Mongoose Claim schema (5 ownership proof fields, admin decision & lookup indexes)
     │   │   └── handover.js                       # Mongoose Handover schema (verified claim chat, contact opt-in & 6-digit PIN)
     │   ├── middleware/
     │   │   ├── token.js                          # Bearer JWT verification middleware attaching req.user
@@ -37,8 +37,8 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
     │   │   └── upload.js                         # Legacy commented-out upload router (inactive)
     │   ├── controllers/
     │   │   ├── authcontroller.js                 # Register, login, getMe, and 2-step forgot/reset password logic
-    │   │   ├── itemcontroller.js                 # Report found/lost items, public inventory feed, and submit claims
-    │   │   ├── admincontroller.js                # Pending queue, moderation, visibility toggle, delete, user block, claims + handover init
+    │   │   ├── itemcontroller.js                 # Report found/lost items, 15s cached public feed + Cloudinary f_auto/q_auto transforms, OG share page & claims
+    │   │   ├── admincontroller.js                # Lean pending/all queries, moderation + cache invalidation, visibility, delete, user block, claims + handover init
     │   │   └── handovercontroller.js             # Participant-scoped handover list/detail, messaging, contact opt-in & 6-digit PIN
     │   └── utils/
     │       ├── passwordReset.js                  # Password regex, JWT secret getter, SHA-256 OTP generation & timing-safe check
@@ -60,17 +60,17 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
         ├── 404.html                              # Custom 404 error page for unmatched non-API routes
         ├── homepage/
         │   ├── index.html                        # Main landing portal (hero, live stats, categories, about, FAQ, footer)
-        │   ├── script.js                         # Greeting, rotating taglines, live stats, scroll reveals & nav controls
-        │   ├── authGuard.js                      # Pre-paint JWT verifier (/api/auth/verify), bfcache guard & global logout
+        │   ├── script.js                         # Greeting, rotating taglines, SWR live stats, scroll reveals & nav controls
+        │   ├── authGuard.js                      # Instant local JWT exp check (0ms paint), background /api/auth/verify with 60s session cache, bfcache guard & logout
         │   ├── privacy-policy.html               # Static privacy policy page
         │   ├── js/
-        │   │   ├── theme.js                      # Light/dark theme manager, global page loader (window.LostKartLoader) & all-page pull-to-refresh
+        │   │   ├── theme.js                      # Light/dark theme, non-blocking async Google Fonts, hover/touch link prefetching, nav progress hairline, admin-only Admin Panel navbar shortcut & pull-to-refresh
         │   │   ├── toast.js                      # Global toast notifications (window.showToast)
         │   │   └── networkForm.js                # Weak-network toolkit (window.LostKartNet: compression, drafts, retry, outbox, cache)
         │   ├── css/                              # style.css, home.css, howitworks.css, about.css, theme-utils.css
         │   ├── dashboard/
         │   │   ├── dashboard.html                # User dashboard: My Reports + Verified Handovers alert & private chat workspace
-        │   │   ├── dashboard.js                  # Fetches /api/items/my-reports, renders KPI counts, search & status filter
+        │   │   ├── dashboard.js                  # SWR per-user cached /api/items/my-reports, renders KPI counts, search & status filter
         │   │   ├── handovers.js                  # Real-time WebSocket chat, optional contact unlock & 6-digit pickup PIN client
         │   │   └── dashboard.css                 # User dashboard & handover workspace stylesheet (light + dark)
         │   └── update profile/
@@ -87,7 +87,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
         │   └── forgot-password.js                # Handles /api/auth/forgot-password & /api/auth/reset-password flow
         ├── Inventory/
         │   ├── inventory.html                    # Public approved-items catalog, item detail modal & ownership claim modal
-        │   ├── inventory.js                      # Fetches /api/items, search/category/date filters, Share with image file + OG preview link + ?item= deep-link, claim submission + offline queue
+        │   ├── inventory.js                      # SWR /api/items cache + priority LCP images, search/category/date filters, Share with image file + OG preview link + ?item= deep-link, claim submission + offline queue
         │   └── inventory.css                     # Inventory page stylesheet (4:3 card & uncropped modal ratios)
         ├── Report/
         │   ├── found.html                        # Found item submission form (required photo + optional item name + category/location/description)
@@ -137,10 +137,10 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 | `GET /api/auth/verify` | `verifyToken` | `server.js` (inline JWT validity response) |
 | `GET /api/user/profile` | `verifyToken` | `server.js` (inline current user profile fetch) |
 | `PUT /api/user/profile` | `verifyToken` | `server.js` (inline profile update: email, mobile/phone, name, rollno/rollNo) |
-| `GET /api/user/reports` | `verifyToken` | `server.js` (inline current user's reported items) |
-| `GET /api/items` | — | `controllers/itemcontroller.js#getItems` (approved & visible items only; hides `secretIdentifier`) |
+| `GET /api/user/reports` | `verifyToken` | `server.js` (indexed `reportedBy` query for current user's reported items) |
+| `GET /api/items` | — | `controllers/itemcontroller.js#getItems` (15s cached approved & visible items with Cloudinary `f_auto,q_auto:good,w_720,c_limit`; hides `secretIdentifier`) |
 | `GET /api/items/share/:id` | — | `controllers/itemcontroller.js#renderItemSharePage` (Open Graph photo preview metadata + redirect to `/Inventory/inventory.html?item=:id`) |
-| `GET /api/items/my-reports` | `verifyToken` | `Routes/itemRoutes.js` (returns user's reported Lost/Found items + submitted Claimed items with active handover/PIN metadata; backfills missing handovers) |
+| `GET /api/items/my-reports` | `verifyToken` | `Routes/itemRoutes.js` (indexed `reportedBy` + `claimantId` queries returning user's Lost/Found/Claimed items + handover/PIN metadata) |
 | `POST /api/items/found` | `verifyToken`, `uploadItem.single('image')` | `controllers/itemcontroller.js#reportFoundItem` |
 | `POST /api/items/lost` | `verifyToken`, `uploadItem.single('image')` | `controllers/itemcontroller.js#reportLostItem` |
 | `POST /api/items/:id/claim` | `verifyToken`, `uploadClaimProof.single('proofImage')` | `controllers/itemcontroller.js#claimItem` |
@@ -150,7 +150,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 | `PATCH /api/admin/items/:id/visibility` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#toggleItemVisibility` |
 | `DELETE /api/admin/items/:id` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#deleteItem` |
 | `GET /api/admin/users` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#getAllUsers` (returns total user count + sanitized user directory with name, rollNo, block status) |
-| `PATCH /api/admin/users/:id/block` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#setUserBlockStatus` (blocks/unblocks non-admin user; hides reported items when blocked) |
+| `PATCH /api/admin/users/:id/block` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#setUserBlockStatus` (blocks/unblocks non-admin user; hides reported items and optionally rejects pending spam via `rejectPending: true`) |
 | `GET /api/admin/claims` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#getClaims` |
 | `PATCH /api/admin/claims/:claimId/decide` | `verifyToken`, `verifyAdmin` | `controllers/admincontroller.js#decideClaim` (provisions Handover + Resend emails on `'verified'`) |
 | `GET /api/handovers` | `verifyToken` | `controllers/handovercontroller.js#listMyHandovers` |
@@ -180,12 +180,12 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 - **`Handover` (`models/handover.js`):** `claimId*` (unique `ObjectId -> Claim`), `itemId*`, `reporterId*`, `claimantId*`, `status` (`active`|`completed`), `pinHash`, `pinDisplay` (claimant-only while active, cleared on completion), `pinAttempts`, `pinGeneratedAt`, `reporterSharedContact`, `claimantSharedContact`, `reporterLastReadAt`, `claimantLastReadAt`, `completedAt`, `completedBy`, `messages[]` (`senderId`, `senderRole`, `senderName`, `body`, `createdAt`).
 
 ### Client Global State & Auth Stores
-- **Auth (`localStorage`):** `token` (JWT `{ id, role }`, 1d expiry; fallback reads `jwt_token`, `authToken`) and `lostkartUser` (serialized user object; fallback reads `user`, `currentUser`). Cleared globally on logout by `authGuard.js`.
+- **Auth (`localStorage` & `sessionStorage`):** `token` (JWT `{ id, role }`, 1d expiry; fallback reads `jwt_token`, `authToken`), `lostkartUser` (serialized user object; fallback reads `user`, `currentUser`), and `sessionStorage.lk_auth_verified_v1` (60s token verification cache for instant 0ms guarded-page paint). Cleared globally on logout by `authGuard.js`.
 - **UI Globals (`window` & `localStorage`):** `localStorage.theme` (`light`|`dark`), `window.toggleTheme`, `window.LostKartLoader` (`theme.js`), `window.showToast` (`toast.js`).
-- **Weak-Network Store (`window.LostKartNet` in `networkForm.js`):**
+- **Weak-Network & SWR Store (`window.LostKartNet` in `networkForm.js`):**
   - `localStorage.lk_offline_outbox_v1` — FIFO queue (max 8 items) of failed/offline `FormData` or JSON submissions, auto-flushed on `window.online` / `load`.
   - `localStorage.lk_form_draft_v1_<key>` — Auto-saved form drafts (`found_item`, `lost_item`, `register_form`, 7d TTL).
-  - `localStorage.lk_api_cache_v1_<key>` — Offline read cache (`inventory_items`, `my_reports`, 24h TTL).
+  - `localStorage.lk_api_cache_v1_<key>` — SWR & offline read cache (`inventory_items`, per-user `my_reports_<uid>`, 24h TTL).
 - **Page-Local Runtime State:** `adminState` (`Admin/admin.js`), `allItems` / `sortDescending` (`Inventory/inventory.js`), `reports` (`homepage/dashboard/dashboard.js`).
 
 ---

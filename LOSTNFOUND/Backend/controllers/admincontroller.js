@@ -4,6 +4,7 @@ const Claim = require('../models/claim');
 const Handover = require('../models/handover');
 const { memoryStore, isDbConnected } = require('../DB/memoryStore');
 const { provisionHandoverForVerifiedClaim } = require('./handovercontroller');
+const { invalidatePublicItemsCache } = require('./itemcontroller');
 
 // 1. Get all pending items awaiting approval
 exports.getPendingItems = async (req, res) => {
@@ -17,8 +18,9 @@ exports.getPendingItems = async (req, res) => {
                 { verificationStatus: { $exists: false } }
             ]
         })
-            .populate('reportedBy', 'name email phone rollNo')
-            .sort({ createdAt: -1 });
+            .populate('reportedBy', 'name email phone rollNo role isBlocked')
+            .sort({ createdAt: -1 })
+            .lean();
 
         res.status(200).json(items);
     } catch (err) {
@@ -34,8 +36,9 @@ exports.getAllAdminItems = async (req, res) => {
             return res.status(200).json(memoryStore.getAllItems());
         }
         const items = await Item.find()
-            .populate('reportedBy', 'name email phone rollNo')
-            .sort({ createdAt: -1 });
+            .populate('reportedBy', 'name email phone rollNo role isBlocked')
+            .sort({ createdAt: -1 })
+            .lean();
         res.status(200).json(items);
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -74,6 +77,7 @@ exports.moderateItem = async (req, res) => {
             return res.status(404).json({ message: "Item not found" });
         }
 
+        invalidatePublicItemsCache();
         console.log(`[ADMIN] Item "${updatedItem.itemName}" updated -> status: "${updatedItem.verificationStatus}" | showImage: ${updatedItem.showImage}`);
 
         res.status(200).json({
@@ -97,6 +101,7 @@ exports.toggleItemVisibility = async (req, res) => {
                 { new: true }
             )
             : memoryStore.toggleItemVisibility(req.params.id, isVisible);
+        invalidatePublicItemsCache();
         res.status(200).json(item);
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -111,6 +116,7 @@ exports.deleteItem = async (req, res) => {
         } else {
             await Item.findByIdAndDelete(req.params.id);
         }
+        invalidatePublicItemsCache();
         res.status(200).json({ message: 'Item deleted permanently' });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -143,10 +149,11 @@ exports.getAllUsers = async (req, res) => {
     }
 };
 
-// 7. Block or Unblock a user
+// 7. Block or Unblock a user (optionally rejecting all their pending spam submissions)
 exports.setUserBlockStatus = async (req, res) => {
     try {
         const shouldBlock = Boolean(req.body && req.body.isBlocked);
+        const rejectPending = Boolean(req.body && req.body.rejectPending);
         const cleanReason = shouldBlock
             ? String((req.body && req.body.blockReason) || '').trim().slice(0, 300)
             : '';
@@ -175,17 +182,50 @@ exports.setUserBlockStatus = async (req, res) => {
             ).select('-password -resetCodeHash -resetCodeExpires -resetCodeAttempts')
             : memoryStore.updateUser(req.params.id, { isBlocked: shouldBlock, blockReason: cleanReason });
 
-        // Hide all items reported by this user if blocked
+        let rejectedPendingCount = 0;
+
+        // Hide all items reported by this user if blocked, and optionally reject pending spam items
         if (shouldBlock) {
             if (isDbConnected()) {
                 await Item.updateMany({ reportedBy: user._id }, { isVisible: false });
+                if (rejectPending) {
+                    const pendingResult = await Item.updateMany(
+                        {
+                            reportedBy: user._id,
+                            $or: [
+                                { verificationStatus: 'pending' },
+                                { verificationStatus: { $exists: false } }
+                            ]
+                        },
+                        {
+                            verificationStatus: 'rejected',
+                            isVisible: false,
+                            rejectionReason: cleanReason || 'Account blocked for spam submissions.'
+                        }
+                    );
+                    rejectedPendingCount = Number(pendingResult.modifiedCount || 0);
+                }
             } else {
                 memoryStore.hideItemsByUser(user._id);
+                if (rejectPending) {
+                    rejectedPendingCount = memoryStore.rejectPendingItemsByUser(
+                        user._id,
+                        cleanReason || 'Account blocked for spam submissions.'
+                    );
+                }
             }
         }
 
+        invalidatePublicItemsCache();
+        const message = shouldBlock
+            ? rejectedPendingCount > 0
+                ? `User blocked and ${rejectedPendingCount} pending submission${rejectedPendingCount === 1 ? '' : 's'} rejected.`
+                : 'User blocked successfully.'
+            : 'User unblocked successfully.';
+
         res.status(200).json({
-            message: `User ${shouldBlock ? 'blocked' : 'unblocked'} successfully`,
+            message,
+            rejectedPendingCount,
             user
         });
     } catch (err) {
@@ -258,6 +298,7 @@ exports.decideClaim = async (req, res) => {
             if (!claim) {
                 return res.status(404).json({ message: "Claim not found" });
             }
+            invalidatePublicItemsCache();
 
             let handoverSummary = null;
             let emailResult = { mode: 'in-app-only', sentCount: 0 };
@@ -287,6 +328,7 @@ exports.decideClaim = async (req, res) => {
             { status, adminNotes: adminNotes || '' },
             { new: true }
         );
+        invalidatePublicItemsCache();
 
         if (!claim) {
             return res.status(404).json({ message: "Claim not found" });

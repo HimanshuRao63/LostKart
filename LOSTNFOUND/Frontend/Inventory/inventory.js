@@ -3,7 +3,14 @@ let activeCategory = 'all';
 let searchQuery = '';
 let sortDescending = true;
 
-// 1. Fetch approved items from backend (with weak-network retries & cache fallback)
+function buildItemsSignature(items) {
+    if (!Array.isArray(items)) return '';
+    return items
+        .map((i) => `${i && i._id}:${i && i.verificationStatus}:${i && i.imagePath}:${i && i.itemName}:${i && i.updatedAt}`)
+        .join('|');
+}
+
+// 1. Fetch approved items from backend (Stale-While-Revalidate instant cache + background refresh)
 async function fetchItems() {
     const container = document.getElementById('itemsContainer');
     if (!container) return;
@@ -13,15 +20,6 @@ async function fetchItems() {
     if (net && lostPage) {
         net.mountOutboxBanner(lostPage);
     }
-
-    container.innerHTML = `
-    <div class="skeleton skeleton-card"></div>
-    <div class="skeleton skeleton-card"></div>
-    <div class="skeleton skeleton-card"></div>
-    <div class="skeleton skeleton-card"></div>
-    <div class="skeleton skeleton-card"></div>
-    <div class="skeleton skeleton-card"></div>
-`;
 
     const applyInitialCategory = () => {
         const urlParams = new URLSearchParams(window.location.search);
@@ -47,6 +45,27 @@ async function fetchItems() {
         }
     };
 
+    // Instant paint from local cache (zero skeleton flash on repeat visits)
+    const cached = net ? net.loadApiCache('inventory_items') : null;
+    let renderedFromCache = false;
+    let cachedSignature = '';
+
+    if (Array.isArray(cached) && cached.length > 0) {
+        allItems = cached;
+        cachedSignature = buildItemsSignature(cached);
+        renderedFromCache = true;
+        applyInitialCategory();
+    } else {
+        container.innerHTML = `
+    <div class="skeleton skeleton-card"></div>
+    <div class="skeleton skeleton-card"></div>
+    <div class="skeleton skeleton-card"></div>
+    <div class="skeleton skeleton-card"></div>
+    <div class="skeleton skeleton-card"></div>
+    <div class="skeleton skeleton-card"></div>
+`;
+    }
+
     try {
         const fetcher = net
             ? net.resilientFetch('/api/items', { method: 'GET' }, { retries: 2, timeoutMs: 9000 })
@@ -56,17 +75,30 @@ async function fetchItems() {
             throw new Error(`Server returned status: ${response.status}`);
         }
 
-        allItems = await response.json();
-        if (net && Array.isArray(allItems)) {
-            net.saveApiCache('inventory_items', allItems);
+        const freshItems = await response.json();
+        const safeItems = Array.isArray(freshItems) ? freshItems : [];
+        if (net) {
+            net.saveApiCache('inventory_items', safeItems);
         }
-        applyInitialCategory();
+
+        const freshSignature = buildItemsSignature(safeItems);
+        allItems = safeItems;
+
+        if (!renderedFromCache) {
+            applyInitialCategory();
+        } else if (freshSignature !== cachedSignature) {
+            // Re-render in place while preserving user's current category, search query, and open modal
+            applyInventoryFilters();
+            const requestedItemId = (new URLSearchParams(window.location.search).get('item') || '').trim();
+            const modalEl = document.getElementById('itemDetailModal');
+            const modalOpen = modalEl && modalEl.classList.contains('show');
+            if (requestedItemId && !modalOpen && allItems.some((item) => String(item._id) === requestedItemId)) {
+                openItemModal(requestedItemId);
+            }
+        }
     } catch (error) {
         console.warn('Error fetching inventory:', error);
-        const cached = net ? net.loadApiCache('inventory_items') : null;
-        if (Array.isArray(cached) && cached.length > 0) {
-            allItems = cached;
-            applyInitialCategory();
+        if (renderedFromCache) {
             if (typeof showToast === 'function') {
                 showToast('Showing saved inventory while your connection recovers.', 'info');
             }
@@ -77,7 +109,7 @@ async function fetchItems() {
     }
 }
 
-// 2. Render item cards into the container (with subtle staggered entrance)
+// 2. Render item cards into the container (with subtle staggered entrance & priority LCP images)
 function displayItems(items) {
     const container = document.getElementById('itemsContainer');
     if (!container) return;
@@ -111,14 +143,15 @@ function displayItems(items) {
             const itemLocation = escapeHtml(item.location || 'Unknown location');
             const itemCategory = escapeHtml(item.category || 'other');
             const itemType = item.status === 'lost' ? 'Lost' : 'Found';
-            const delayMs = Math.min(idx * 40, 320);
+            const delayMs = Math.min(idx * 25, 160);
+            const imgLoadingAttr = idx < 3 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
 
             return `
             <div class="item-card" data-category="${itemCategory}" style="animation-delay: ${delayMs}ms;" onclick="openItemModal('${item._id}')">
                 <div class="item-image">
                     <img src="${imageSrc}"
                          alt="${itemName}"
-                         loading="lazy"
+                         ${imgLoadingAttr}
                          decoding="async"
                          onerror="this.src='https://placehold.co/400x300?text=Image+Unavailable'">
                 </div>

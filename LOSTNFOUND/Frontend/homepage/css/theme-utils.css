@@ -1,7 +1,24 @@
 /* =========================================================
    LO$TKART — MASTER THEME, FONTS, LOADING SCREEN & DARK MODE
 ========================================================= */
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap');
+/* Fonts are loaded asynchronously from theme.js to prevent render blocking */
+
+.lk-nav-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 3px;
+    width: 0;
+    z-index: 100001;
+    background: linear-gradient(90deg, #ffcc00 0%, #38bdf8 55%, #ffcc00 100%);
+    pointer-events: none;
+    opacity: 0;
+    transition: width 0.28s ease-out, opacity 0.18s ease;
+}
+
+.lk-nav-progress.active {
+    opacity: 1;
+}
 
 /* ---------- 1. CENTRALIZED DESIGN TOKENS ---------- */
 :root {
@@ -1514,3 +1531,68 @@ body:has(.navbar) .lk-pull-refresh {
     color: #ffcc00;
     border-color: #ffcc00;
 }
+
+/* ---------- ADMIN-ONLY NAVBAR SHORTCUT ---------- */
+.lk-admin-nav-btn {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 6px;
+    background: transparent !important;
+    color: #001f3f !important;
+    border: 1px solid rgba(0, 31, 63, 0.28) !important;
+    border-radius: 8px !important;
+    padding: 6px 12px !important;
+    font-weight: 600 !important;
+    text-decoration: none !important;
+    white-space: nowrap;
+    box-shadow: none !important;
+    transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.lk-admin-nav-btn:hover {
+    background: rgba(0, 31, 63, 0.08) !important;
+    color: #001f3f !important;
+    border-color: rgba(0, 31, 63, 0.5) !important;
+    box-shadow: none !important;
+}
+
+[data-theme="dark"] .lk-admin-nav-btn {
+    background: rgba(255, 255, 255, 0.05) !important;
+    color: #e2e8f0 !important;
+    border-color: rgba(148, 163, 184, 0.32) !important;
+    box-shadow: none !important;
+}
+
+[data-theme="dark"] .lk-admin-nav-btn:hover {
+    background: rgba(255, 255, 255, 0.12) !important;
+    color: #ffffff !important;
+    border-color: rgba(203, 213, 225, 0.55) !important;
+    box-shadow: none !important;
+}
+
+.lk-admin-mobile-btn {
+    background: rgba(0, 31, 63, 0.06) !important;
+    color: #001f3f !important;
+    border: 1px solid rgba(0, 31, 63, 0.18) !important;
+    border-radius: 10px !important;
+    font-weight: 700 !important;
+    box-shadow: none !important;
+    margin: 4px 0 6px !important;
+}
+
+.lk-admin-mobile-btn:hover {
+    background: rgba(0, 31, 63, 0.12) !important;
+    color: #001f3f !important;
+}
+
+[data-theme="dark"] .lk-admin-mobile-btn {
+    background: rgba(255, 255, 255, 0.06) !important;
+    color: #f1f5f9 !important;
+    border-color: rgba(148, 163, 184, 0.28) !important;
+}
+
+[data-theme="dark"] .lk-admin-mobile-btn:hover {
+    background: rgba(255, 255, 255, 0.12) !important;
+    color: #ffffff !important;
+}
+
