@@ -62,12 +62,35 @@
     };
 
     // =========================================================
-    // ON-DEMAND BRANDED LOADER + NON-BLOCKING NAV PROGRESS BAR
-    // (Never blocks initial First Paint with an artificial splash delay)
+    // NON-BLOCKING ANIMATED TRANSITION OVERLAY + NAV PROGRESS
+    // Shows a sleek frosted radar animation BETWEEN page loads
+    // without ever adding artificial delay to initial First Paint.
     // =========================================================
     let loaderEl = null;
     let navProgressEl = null;
     let navProgressTimer = null;
+    let navOverlayTimer = null;
+    let navFailsafeTimer = null;
+
+    function getTransitionMessage(urlString) {
+        try {
+            const p = new URL(urlString, window.location.href).pathname.toLowerCase();
+            if (p.includes("/inventory/")) return "Scanning campus inventory...";
+            if (p.includes("/admin/")) return "Opening Admin Console...";
+            if (p.includes("/dashboard/")) return "Loading dashboard & handovers...";
+            if (p.includes("/report/found")) return "Opening Found Item form...";
+            if (p.includes("/report/lost")) return "Opening Lost Item form...";
+            if (p.includes("/update")) return "Loading your profile...";
+            if (p.includes("/login/register")) return "Preparing registration...";
+            if (p.includes("/login/forgot")) return "Opening password recovery...";
+            if (p.includes("/login/")) return "Opening sign-in...";
+            if (p.includes("privacy-policy")) return "Opening privacy policy...";
+            if (p.includes("/homepage/")) return "Returning to campus hub...";
+        } catch (_) {
+            // fallback below
+        }
+        return "Loading next view...";
+    }
 
     function createLoaderElement() {
         const existing = document.getElementById("lk-page-loader");
@@ -84,7 +107,10 @@
         overlay.innerHTML = `
             <div class="lk-loader-card">
                 <div class="lk-loader-emblem">
+                    <span class="lk-loader-pulse" aria-hidden="true"></span>
+                    <span class="lk-loader-pulse lk-loader-pulse-2" aria-hidden="true"></span>
                     <div class="lk-loader-ring" aria-hidden="true"></div>
+                    <div class="lk-loader-ring-inner" aria-hidden="true"></div>
                     <img src="/Images/logo.jpg" alt="LO$TKART Logo" class="lk-loader-logo" decoding="async" onerror="this.style.display='none'">
                 </div>
                 <div class="lk-loader-brand">LO<span>$</span>TKART</div>
@@ -97,15 +123,27 @@
         return overlay;
     }
 
+    function clearNavTimers() {
+        if (navProgressTimer) {
+            clearTimeout(navProgressTimer);
+            navProgressTimer = null;
+        }
+        if (navOverlayTimer) {
+            clearTimeout(navOverlayTimer);
+            navOverlayTimer = null;
+        }
+        if (navFailsafeTimer) {
+            clearTimeout(navFailsafeTimer);
+            navFailsafeTimer = null;
+        }
+    }
+
     function hideLoader() {
+        clearNavTimers();
         if (!loaderEl) loaderEl = document.getElementById("lk-page-loader");
         if (loaderEl) {
             loaderEl.classList.add("lk-loader-hidden");
             loaderEl.setAttribute("aria-hidden", "true");
-        }
-        if (navProgressTimer) {
-            clearTimeout(navProgressTimer);
-            navProgressTimer = null;
         }
         if (navProgressEl) {
             navProgressEl.classList.remove("active");
@@ -125,11 +163,17 @@
         }
         loaderEl.classList.remove("lk-loader-hidden");
         loaderEl.removeAttribute("aria-hidden");
+
+        // Safety auto-hide so the overlay can never get stuck if navigation is aborted
+        if (navFailsafeTimer) clearTimeout(navFailsafeTimer);
+        navFailsafeTimer = setTimeout(hideLoader, 8000);
     }
 
-    function startNavProgress() {
+    function startNavTransition(targetUrl, customMessage) {
         if (!document.body) return;
-        if (navProgressTimer) clearTimeout(navProgressTimer);
+        clearNavTimers();
+
+        // Subtle hairline progress right away
         navProgressTimer = setTimeout(() => {
             if (!navProgressEl) {
                 navProgressEl = document.createElement("div");
@@ -138,13 +182,19 @@
                 document.body.prepend(navProgressEl);
             }
             navProgressEl.classList.add("active");
-            navProgressEl.style.width = "72%";
-        }, 120);
+            navProgressEl.style.width = "76%";
+        }, 40);
+
+        // Show frosted radar animation overlay if navigation takes >60ms (zero flicker on instant cache hits)
+        navOverlayTimer = setTimeout(() => {
+            showLoader(customMessage || getTransitionMessage(targetUrl));
+        }, 60);
     }
 
     window.LostKartLoader = {
         show: showLoader,
-        hide: hideLoader
+        hide: hideLoader,
+        transition: startNavTransition
     };
 
     // Keep icon synced and clear any transition indicator on bfcache restore
@@ -266,10 +316,11 @@
             pullIndicator.style.transform = "translateY(10px)";
             pullIcon.style.transform = "";
             pullText.textContent = "Refreshing page...";
+            showLoader("Refreshing campus data...");
             setTimeout(() => {
                 // Reload the exact current page (preserving path, query string & hash)
                 window.location.reload();
-            }, 240);
+            }, 220);
         };
 
         // Touch pull-to-refresh (mobile & touchscreens)
@@ -477,7 +528,8 @@
             btn.className = "top-nav-btn lk-admin-nav-btn";
             btn.setAttribute("data-lk-admin-nav", "1");
             btn.setAttribute("title", "Open Admin Console");
-            btn.innerHTML = '<i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Admin Panel';
+            btn.setAttribute("aria-label", "Open Admin Console");
+            btn.innerHTML = '<i class="fa-solid fa-shield-halved" aria-hidden="true"></i> <span class="nav-btn-label">Admin Panel</span>';
 
             const themeBtn = navLinks.querySelector(".theme-toggle");
             if (themeBtn) {
@@ -520,13 +572,25 @@
         document.addEventListener("touchstart", handlePrefetchIntent, { passive: true });
         document.addEventListener("focusin", handlePrefetchIntent, true);
 
-        // Non-blocking progress hairline only if navigation takes >120ms
+        // Smooth non-blocking animation overlay between internal page navigations
         document.addEventListener("click", (e) => {
-            const link = e.target.closest("a[href]");
-            if (!link) return;
             if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-            if (shouldPrefetchLink(link)) {
-                startNavProgress();
+            const link = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+            if (link) {
+                const targetUrl = shouldPrefetchLink(link);
+                if (targetUrl) {
+                    startNavTransition(targetUrl);
+                }
+                return;
+            }
+            // Also catch back-home / navigation buttons using inline window.location.href
+            const navBtn = e.target && e.target.closest ? e.target.closest("button[onclick*='location.href']") : null;
+            if (navBtn) {
+                const onclickAttr = navBtn.getAttribute("onclick") || "";
+                const match = onclickAttr.match(/location\.href\s*=\s*['"]([^'"]+)['"]/);
+                if (match && match[1]) {
+                    startNavTransition(match[1]);
+                }
             }
         });
     });

@@ -169,6 +169,7 @@ const claimItem = async (req, res) => {
     try {
         const { brand, uniqueMarks, distinctiveFeature, contentInside, additionalInfo } = req.body;
         const proofImageUrl = resolveUploadedFileUrl(req.file) || '';
+        const itemId = String(req.params.id || '').trim();
 
         if (!uniqueMarks || !distinctiveFeature) {
             return res.status(400).json({
@@ -177,7 +178,7 @@ const claimItem = async (req, res) => {
         }
 
         const claimPayload = {
-            itemId: req.params.id,
+            itemId,
             claimantId: req.user.id,
             brand: brand || '',
             uniqueMarks,
@@ -189,11 +190,25 @@ const claimItem = async (req, res) => {
         };
 
         if (!isDbConnected()) {
+            const targetItem = memoryStore.findItemById(itemId);
+            if (!targetItem) {
+                return res.status(404).json({ message: 'Item not found.' });
+            }
             const newClaim = memoryStore.createClaim(claimPayload);
             return res.status(201).json({
                 message: 'Claim submitted successfully with proof. Awaiting admin verification.',
                 claim: newClaim
             });
+        }
+
+        const mongoose = require('mongoose');
+        if (!mongoose.Types.ObjectId.isValid(itemId)) {
+            return res.status(400).json({ message: 'Invalid item ID.' });
+        }
+
+        const targetItem = await Item.findById(itemId).select('_id verificationStatus').lean();
+        if (!targetItem) {
+            return res.status(404).json({ message: 'Item not found.' });
         }
 
         const newClaim = new Claim(claimPayload);

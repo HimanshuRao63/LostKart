@@ -602,3 +602,42 @@ body {
 [data-theme="dark"] .fp-strength-track { background: #334155; }
 [data-theme="dark"] .fp-rules li.valid { color: #4ade80 !important; }
 [data-theme="dark"] .fp-rules li.invalid { color: #f87171 !important; }
+
+@media (max-width: 500px) {
+    .fp-card {
+        padding: 24px 18px 26px;
+    }
+
+    .fp-heading {
+        font-size: 1.32rem;
+    }
+
+    .fp-steps {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .fp-step-connector {
+        width: 14px;
+    }
+
+    .fp-step-pill {
+        font-size: 0.74rem;
+        padding: 5px 10px;
+    }
+
+    .reset-code-row {
+        flex-wrap: wrap;
+    }
+
+    .reset-code-value {
+        font-size: 1.25rem;
+        letter-spacing: 0.16em;
+    }
+}
+
+@media (max-width: 420px) {
+    .fp-rules {
+        grid-template-columns: 1fr;
+    }
+}

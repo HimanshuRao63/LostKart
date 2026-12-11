@@ -312,7 +312,7 @@ textarea {
     }
 
     .form-container {
-        padding: 25px 20px;
+        padding: 25px 18px;
     }
 
     h1 {
@@ -321,8 +321,13 @@ textarea {
 
     .photo-action-btn {
         flex: 1 1 130px;
+        min-height: 44px;
         padding: 10px 12px;
         font-size: 13.5px;
+    }
+
+    .preview-footer {
+        flex-wrap: wrap;
     }
 }
 

@@ -57,14 +57,16 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
     │       └── handoverHub.js                    # Authenticated dual WebSocket (/ws/handovers) + SSE (/api/handovers/stream) hub for live handover sync
     └── Frontend/
         ├── vercel.json                           # Vercel root redirect & /api/* proxy rewrite to Render backend
-        ├── 404.html                              # Custom 404 error page for unmatched non-API routes
+        ├── robots.txt                            # Search crawler rules (allows public pages, disallows /Admin/, /api/, dashboard & profile)
+        ├── sitemap.xml                           # XML sitemap of public campus Lost & Found pages
+        ├── 404.html                              # Custom 404 error page for unmatched non-API routes (root-absolute assets)
         ├── homepage/
-        │   ├── index.html                        # Main landing portal (hero, live stats, categories, about, FAQ, footer)
+        │   ├── index.html                        # Main landing portal (hero, live stats, categories, about, 6-section FAQ, WebApplication + FAQPage JSON-LD, footer)
         │   ├── script.js                         # Greeting, rotating taglines, SWR live stats, scroll reveals & nav controls
         │   ├── authGuard.js                      # Instant local JWT exp check (0ms paint), background /api/auth/verify with 60s session cache, bfcache guard & logout
-        │   ├── privacy-policy.html               # Static privacy policy page
+        │   ├── privacy-policy.html               # Static privacy policy page (covers handover chat, opt-in contact auto-revocation, hidden-photo & PIN verification)
         │   ├── js/
-        │   │   ├── theme.js                      # Light/dark theme, non-blocking async Google Fonts, hover/touch link prefetching, nav progress hairline, admin-only Admin Panel navbar shortcut & pull-to-refresh
+        │   │   ├── theme.js                      # Light/dark theme, non-blocking async Google Fonts, hover/touch link prefetching, frosted-glass radar route-transition overlay, admin-only Admin Panel navbar shortcut & pull-to-refresh
         │   │   ├── toast.js                      # Global toast notifications (window.showToast)
         │   │   └── networkForm.js                # Weak-network toolkit (window.LostKartNet: compression, drafts, retry, outbox, cache)
         │   ├── css/                              # style.css, home.css, howitworks.css, about.css, theme-utils.css
@@ -115,7 +117,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 | `/` | Redirect | Redirects to `/homepage/index.html` (`server.js` & `vercel.json`) |
 | `/homepage/index.html` | `authGuard.js` | Main campus portal & live inventory counters |
 | `/homepage/dashboard/dashboard.html` | `authGuard.js` | User's submitted reports & status summary |
-| `/homepage/update%20profile/update-profile.html` | Token-aware | View/edit email & mobile (no `authGuard.js` script tag) |
+| `/homepage/update%20profile/update-profile.html` | `authGuard.js` | View/edit email & mobile |
 | `/homepage/privacy-policy.html` | Public | Privacy policy document |
 | `/login/login.html` | Public | Redirects `admin` -> `../Admin/dashboard.html`, `user` -> `../homepage/index.html` |
 | `/login/register.html` | Public | Student signup (inline script) |
@@ -225,7 +227,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 - `homepage/dashboard/dashboard.html` -> `theme.js`, `authGuard.js`, `toast.js`, `networkForm.js`, `dashboard.js`, `handovers.js`
 - `homepage/dashboard/dashboard.js` -> `window.LostKartNet` -> `GET /api/items/my-reports`
 - `homepage/dashboard/handovers.js` -> `window.showToast` -> `/api/handovers/*`, `WS /ws/handovers`, `GET /api/handovers/stream` (live handover chat, optimistic sends, contact unlock & 6-digit PIN)
-- `homepage/update profile/update-profile.html` -> `theme.js`, `toast.js`, `networkForm.js`, `update-profile.js`
+- `homepage/update profile/update-profile.html` -> `theme.js`, `authGuard.js`, `toast.js`, `networkForm.js`, `update-profile.js`
 - `homepage/update profile/update-profile.js` -> `window.LostKartNet`, `window.showToast` -> `GET/PUT /api/user/profile`
 - `login/login.html` -> `theme.js`, `toast.js`, `networkForm.js`, `login.js`
 - `login/login.js` -> `window.LostKartNet`, `window.showToast` -> `POST /api/auth/login` *(mirrors `utils/authRedirect.js` & `utils/typewriterLogic.js`)*

@@ -27,7 +27,8 @@ body {
 
 /* Main Heading */
 
-.about h1 {
+.about h1,
+.about .section-title {
     color: #0056b3;
 
     font-size: 30px;
@@ -70,7 +71,8 @@ body {
 
 /* Headings */
 
-.about-box h2 {
+.about-box h2,
+.about-box h3 {
     color: #0056b3;
 
     font-size: 20px;
@@ -111,7 +113,8 @@ body {
         padding: 35px 5%;
     }
 
-    .about h1 {
+    .about h1,
+    .about .section-title {
         font-size: 25px;
     }
 
