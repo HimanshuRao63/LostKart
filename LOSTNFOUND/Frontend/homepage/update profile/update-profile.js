@@ -363,12 +363,7 @@ document.addEventListener("DOMContentLoaded", function () {
         showMessage("Fields have been reset to the last saved values.", "info");
     });
 
-    // 5. Back to Home Button
-    if (backHomeBtn) {
-        backHomeBtn.addEventListener("click", function () {
-            window.location.href = "../index.html";
-        });
-    }
+    // Back to Home navigation is handled cleanly via button onclick + theme.js transition overlay
 
     // Initialize the page
     loadProfile();

@@ -2,9 +2,11 @@
 <html lang="en">
 
 <head>
-    <script src="./homepage/js/theme.js"></script>
+    <script src="/homepage/js/theme.js?v=20261211"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="theme-color" content="#001f3f">
 
     <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-T2D62RFK"></script>
     <script>
@@ -14,10 +16,10 @@
     </script>
 
     <title>Page Not Found | LO$TKART</title>
-    <link rel="icon" type="image/jpg" href="./Images/logo.jpg">
+    <link rel="icon" type="image/jpg" href="/Images/logo.jpg">
 
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="./homepage/css/theme-utils.css">
+    <link rel="stylesheet" href="/homepage/css/theme-utils.css?v=20261211">
 
     <style>
         body {
@@ -107,6 +109,23 @@
 
         [data-theme="dark"] .error-text {
             color: #94a3b8 !important;
+        }
+
+        @media (max-width: 480px) {
+            .error-container {
+                padding: 34px 22px;
+                border-radius: 20px;
+            }
+            .error-code {
+                font-size: 5.5rem;
+            }
+            .error-title {
+                font-size: 1.45rem;
+            }
+            .btn-home {
+                width: 100%;
+                padding: 13px 20px;
+            }
         }
     </style>
 </head>

@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Item = require('../models/item');
 const User = require('../models/user');
 const Claim = require('../models/claim');
@@ -5,6 +6,13 @@ const Handover = require('../models/handover');
 const { memoryStore, isDbConnected } = require('../DB/memoryStore');
 const { provisionHandoverForVerifiedClaim } = require('./handovercontroller');
 const { invalidatePublicItemsCache } = require('./itemcontroller');
+
+const ALLOWED_ITEM_STATUSES = new Set(['pending', 'approved', 'rejected', 'claimed', 'returned']);
+const ALLOWED_CLAIM_DECISIONS = new Set(['verified', 'rejected']);
+
+function isValidDbId(id) {
+    return !isDbConnected() || mongoose.Types.ObjectId.isValid(String(id || ''));
+}
 
 // 1. Get all pending items awaiting approval
 exports.getPendingItems = async (req, res) => {
@@ -51,6 +59,13 @@ exports.getAllAdminItems = async (req, res) => {
 exports.moderateItem = async (req, res) => {
     try {
         const { status, showImage, rejectionReason } = req.body;
+        if (!ALLOWED_ITEM_STATUSES.has(status)) {
+            return res.status(400).json({ message: 'Invalid verification status.' });
+        }
+        if (!isValidDbId(req.params.id)) {
+            return res.status(400).json({ message: 'Invalid item ID.' });
+        }
+
         const isVisible = status === 'approved';
 
         // Accurately parse boolean false OR string "false"
@@ -93,7 +108,10 @@ exports.moderateItem = async (req, res) => {
 // 4. Toggle Visibility of an approved item in public inventory
 exports.toggleItemVisibility = async (req, res) => {
     try {
-        const { isVisible } = req.body;
+        if (!isValidDbId(req.params.id)) {
+            return res.status(400).json({ message: 'Invalid item ID.' });
+        }
+        const isVisible = Boolean(req.body && req.body.isVisible);
         const item = isDbConnected()
             ? await Item.findByIdAndUpdate(
                 req.params.id,
@@ -101,6 +119,9 @@ exports.toggleItemVisibility = async (req, res) => {
                 { new: true }
             )
             : memoryStore.toggleItemVisibility(req.params.id, isVisible);
+        if (!item) {
+            return res.status(404).json({ message: 'Item not found.' });
+        }
         invalidatePublicItemsCache();
         res.status(200).json(item);
     } catch (err) {
@@ -111,6 +132,9 @@ exports.toggleItemVisibility = async (req, res) => {
 // 5. Delete an item permanently
 exports.deleteItem = async (req, res) => {
     try {
+        if (!isValidDbId(req.params.id)) {
+            return res.status(400).json({ message: 'Invalid item ID.' });
+        }
         if (!isDbConnected()) {
             memoryStore.deleteItem(req.params.id);
         } else {
@@ -157,6 +181,10 @@ exports.setUserBlockStatus = async (req, res) => {
         const cleanReason = shouldBlock
             ? String((req.body && req.body.blockReason) || '').trim().slice(0, 300)
             : '';
+
+        if (!isValidDbId(req.params.id)) {
+            return res.status(400).json({ message: "Invalid user ID." });
+        }
 
         if (req.user && String(req.user.id) === String(req.params.id)) {
             return res.status(400).json({ message: "You cannot change the block status of your own account." });
@@ -291,6 +319,12 @@ exports.getClaims = async (req, res) => {
 exports.decideClaim = async (req, res) => {
     try {
         const { status, adminNotes } = req.body; // 'verified' or 'rejected'
+        if (!ALLOWED_CLAIM_DECISIONS.has(status)) {
+            return res.status(400).json({ message: 'Invalid claim decision. Use verified or rejected.' });
+        }
+        if (!isValidDbId(req.params.claimId)) {
+            return res.status(400).json({ message: 'Invalid claim ID.' });
+        }
         const portalUrl = `${req.protocol}://${req.get('host')}`;
 
         if (!isDbConnected()) {

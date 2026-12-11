@@ -111,16 +111,23 @@ body {
 /* =========================================
    MOBILE
    ========================================= */
+@media (max-width: 860px) {
+    .category-container { width: 100%; gap: 16px; }
+    .category-box { min-height: 125px; padding: 14px; }
+    .category-box i { width: 80px; height: 80px; min-width: 80px; font-size: 36px; }
+    .category-box div { margin-left: 15px; }
+}
 @media (max-width: 600px) {
+    body { padding-top: 66px; }
     .categories { padding: 40px 5%; }
     .categories h2 { font-size: 1.7rem; }
     .categories > p { font-size: 0.85rem; }
     .category-container { width: 100%; grid-template-columns: 1fr; gap: 15px; }
-    .category-box { min-height: 120px; padding: 12px; }
-    .category-box i { width: 80px; height: 80px; min-width: 80px; font-size: 35px; }
-    .category-box div { margin-left: 15px; }
+    .category-box { min-height: 112px; padding: 12px; }
+    .category-box i { width: 72px; height: 72px; min-width: 72px; font-size: 32px; }
+    .category-box div { margin-left: 14px; }
     .category-box h3 { font-size: 1.05rem; }
-    .category-box p { font-size: 0.78rem; }
+    .category-box p { font-size: 0.82rem; }
 }
 @media (max-width: 600px) {
     .toptext { 
@@ -170,7 +177,8 @@ body {
     text-align: center;
 }
 
-.faq h1 {
+.faq h1,
+.faq .section-title {
     color: #0056b3;
     font-size: 30px;
     font-weight: 600;
@@ -695,6 +703,31 @@ body {
     .hero-stat-label {
         font-size: 0.67rem;
         white-space: nowrap;
+    }
+    .faq {
+        padding: 36px 4%;
+    }
+    .faq h1,
+    .faq .section-title {
+        font-size: 24px;
+    }
+    .faq-categories-accordion {
+        width: 100%;
+    }
+    .faq-categories-accordion > .accordion-item > .accordion-header > .accordion-button {
+        font-size: 15.5px;
+        padding: 15px 16px;
+    }
+    .faq-categories-accordion .accordion-body {
+        padding: 12px;
+    }
+    .accordion .accordion .accordion-button {
+        font-size: 14px;
+        padding: 13px 14px;
+    }
+    .accordion .accordion .accordion-body {
+        padding: 13px 14px;
+        font-size: 13.5px;
     }
     .lk-footer-row {
         grid-template-columns: 1fr;

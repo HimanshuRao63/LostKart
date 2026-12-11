@@ -251,10 +251,43 @@ app.get("/api/user/profile", verifyToken, async (req, res) => {
 app.put("/api/user/profile", verifyToken, async (req, res) => {
     try {
         const userId = req.user.id;
-        const { email, mobile, name, rollno, course } = req.body;
+        const rawEmail = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
+        const rawMobile = typeof req.body.mobile === "string" ? req.body.mobile.trim() : "";
+        const rawName = typeof req.body.name === "string" ? req.body.name.trim() : "";
+        const rawRollno = typeof req.body.rollno === "string" ? req.body.rollno.trim() : "";
+        const rawCourse = typeof req.body.course === "string" ? req.body.course.trim() : "";
+
+        if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+            return res.status(400).json({ message: "Please provide a valid email address." });
+        }
+        if (rawMobile && !/^\d{10}$/.test(rawMobile)) {
+            return res.status(400).json({ message: "Mobile number must be exactly 10 digits." });
+        }
+
+        const updateFields = {};
+        if (rawEmail) updateFields.email = rawEmail;
+        if (rawMobile) {
+            updateFields.mobile = rawMobile;
+            updateFields.phone = rawMobile;
+        }
+        if (rawName) updateFields.name = rawName.slice(0, 120);
+        if (rawRollno) {
+            updateFields.rollno = rawRollno.slice(0, 40);
+            updateFields.rollNo = rawRollno.slice(0, 40);
+        }
+
+        if (Object.keys(updateFields).length === 0) {
+            return res.status(400).json({ message: "No valid profile fields provided to update." });
+        }
 
         if (!isDbConnected()) {
-            const updatedUser = memoryStore.updateUser(userId, { email, mobile, name, rollno, course });
+            const updatedUser = memoryStore.updateUser(userId, {
+                email: rawEmail || undefined,
+                mobile: rawMobile || undefined,
+                name: rawName || undefined,
+                rollno: rawRollno || undefined,
+                course: rawCourse || undefined
+            });
             if (!updatedUser) {
                 return res.status(404).json({ message: "User account not found." });
             }
@@ -272,14 +305,6 @@ app.put("/api/user/profile", verifyToken, async (req, res) => {
         if (!existingUser) {
             return res.status(404).json({ message: "User account not found." });
         }
-
-        const updateFields = {};
-        if (email) updateFields.email = email.trim();
-        if (mobile) updateFields.mobile = mobile.trim();
-        if (mobile) updateFields.phone = mobile.trim();
-        if (name) updateFields.name = name.trim();
-        if (rollno) updateFields.rollno = rollno.trim();
-        if (rollno) updateFields.rollNo = rollno.trim();
 
         await User.collection.updateOne(
             { _id: existingUser._id },

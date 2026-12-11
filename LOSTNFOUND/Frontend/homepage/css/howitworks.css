@@ -31,7 +31,8 @@ body {
 
 /* Main Heading */
 
-.how-it-works h1 {
+.how-it-works h1,
+.how-it-works .section-title {
     color: #0056b3;
 
     font-size: 30px;
@@ -122,7 +123,8 @@ body {
    STEP HEADING
    ================================= */
 
-.step-box h2 {
+.step-box h2,
+.step-box h3 {
     color: #0056b3;
 
     font-size: 20px;
@@ -161,14 +163,15 @@ body {
    MOBILE
    ================================= */
 
-@media (max-width: 700px) {
+@media (max-width: 860px) {
 
     .how-it-works {
         padding: 40px 5%;
     }
 
 
-    .how-it-works h1 {
+    .how-it-works h1,
+    .how-it-works .section-title {
         font-size: 25px;
     }
 

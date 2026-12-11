@@ -32,6 +32,7 @@ body {
 
 .top-navbar-container {
     display: flex;
+    flex-wrap: nowrap !important;
     justify-content: space-between;
     align-items: center;
     width: 100%;
@@ -46,34 +47,46 @@ body {
     font-weight: 700;
     margin: 0;
     text-decoration: none;
+    white-space: nowrap;
+    flex-shrink: 0;
     transition: color 0.3s ease;
 }
 
 .top-nav-links {
     display: flex;
+    flex-wrap: nowrap;
     justify-content: flex-end;
     align-items: center;
     gap: 8px;
     margin-left: auto;
+    flex-shrink: 0;
 }
 
-.top-nav-btn {
-    display: inline-flex;
+.top-navbar .top-nav-btn,
+.top-navbar .top-nav-btn.lk-admin-nav-btn {
+    display: inline-flex !important;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    padding: 7px 10px;
+    width: 40px !important;
+    height: 40px !important;
+    padding: 0 !important;
+    gap: 0 !important;
     color: #001f3f;
     background-color: transparent;
     border: 1px solid #001f3f;
-    border-radius: 6px;
+    border-radius: 10px !important;
     text-decoration: none;
-    font-size: 12px;
+    font-size: 16px !important;
     font-weight: 600;
-    transition: all 0.3s ease;
+    flex-shrink: 0;
+    transition: all 0.25s ease;
 }
 
-.top-nav-btn:hover {
+.top-navbar .top-nav-btn .nav-btn-label {
+    display: none !important;
+}
+
+.top-navbar .top-nav-btn:hover {
     color: #001f3f;
     background-color: #ffcc00;
     border-color: #ffcc00;
@@ -1723,8 +1736,28 @@ tr:hover {
 }
 
 @media (max-width: 550px) {
-    .navbar {
-        padding: 14px 5%;
+    body {
+        padding-top: 68px;
+    }
+
+    .top-navbar {
+        padding: 8px 12px;
+        min-height: 64px;
+    }
+
+    .top-navbar .navbar-brand {
+        font-size: 18px;
+    }
+
+    .top-navbar .top-nav-links {
+        gap: 6px;
+    }
+
+    .top-navbar .top-nav-btn,
+    .top-navbar .top-nav-btn.lk-admin-nav-btn {
+        width: 38px !important;
+        height: 38px !important;
+        font-size: 15px !important;
     }
 
     .logo {
@@ -1733,11 +1766,11 @@ tr:hover {
 
     .container {
         width: 94%;
-        margin: 25px auto;
+        margin: 18px auto 24px;
     }
 
     .page-heading h1 {
-        font-size: 23px;
+        font-size: 22px;
     }
 
     .dashboard-tabs {
@@ -1748,7 +1781,8 @@ tr:hover {
         flex: 1;
         justify-content: center;
         gap: 6px;
-        padding: 9px 8px;
+        padding: 10px 8px;
+        min-height: 44px;
         font-size: 12.5px;
         white-space: nowrap;
     }
@@ -1759,15 +1793,19 @@ tr:hover {
     }
 
     .summary-card {
-        padding: 15px;
+        padding: 14px;
     }
 
     .summary-card h2 {
-        font-size: 23px;
+        font-size: 22px;
     }
 
     .report-section {
-        padding: 15px;
+        padding: 14px;
+    }
+
+    .table-wrapper {
+        -webkit-overflow-scrolling: touch;
     }
 
     .report-header {
@@ -1783,6 +1821,17 @@ tr:hover {
     .filters input,
     .filters select {
         width: 100%;
+        min-height: 42px;
+    }
+
+    .handover-alert-banner {
+        padding: 14px;
+    }
+
+    .handover-alert-cta {
+        width: 100%;
+        justify-content: center;
+        min-height: 44px;
     }
 
     .handover-header {
@@ -1802,6 +1851,7 @@ tr:hover {
         width: fit-content;
         flex-basis: auto;
         order: -1;
+        min-height: 38px;
     }
 
     .handover-item-thumb {
@@ -1833,8 +1883,17 @@ tr:hover {
         padding-right: 14px;
     }
 
+    .pin-display-row {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
     .pin-input-row {
         flex-direction: column;
+    }
+
+    .handover-send-btn {
+        min-height: 44px;
     }
 
     .chat-bubble {

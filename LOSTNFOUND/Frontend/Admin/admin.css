@@ -1480,8 +1480,8 @@ body.admin-body {
     }
 
     .topbar-btn {
-        width: 36px;
-        height: 36px;
+        width: 40px;
+        height: 40px;
         padding: 0;
     }
 
@@ -1541,6 +1541,11 @@ body.admin-body {
 
     .claims-list {
         padding: 12px;
+    }
+
+    .claim-card-header {
+        flex-wrap: wrap;
+        gap: 8px;
     }
 
     .claim-card-header,
@@ -1696,6 +1701,52 @@ body.admin-body {
     .users-toolbar-right {
         width: 100%;
         justify-content: space-between;
+    }
+
+    .user-blocked-reason {
+        max-width: 100%;
+    }
+}
+
+@media (max-width: 440px) {
+    .mobile-tab-bar {
+        gap: 3px;
+        padding: 4px;
+    }
+
+    .mobile-tab-btn {
+        font-size: 0.72rem;
+        gap: 3px;
+        padding: 7px 2px;
+        min-height: 44px;
+    }
+
+    .mobile-tab-count {
+        font-size: 0.68rem;
+    }
+
+    .topbar-title {
+        font-size: 0.88rem;
+    }
+
+    .topbar-admin-badge {
+        display: none;
+    }
+
+    .kpi-grid {
+        gap: 8px;
+    }
+
+    .kpi-tile {
+        padding: 11px 12px;
+    }
+
+    .kpi-label {
+        font-size: 0.72rem;
+    }
+
+    .kpi-value {
+        font-size: 1.35rem;
     }
 }
 
