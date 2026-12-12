@@ -20,6 +20,7 @@ const authRoutes = require("./Routes/authRoutes");
 const itemRoutes = require("./Routes/itemRoutes");
 const adminRoutes = require("./Routes/adminRoutes");
 const handoverRoutes = require("./Routes/handoverRoutes");
+const matchRoutes = require("./Routes/matchRoutes");
 const { attachHandoverWebSocket } = require("./utils/handoverHub");
 
 const app = express();
@@ -218,6 +219,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/items", itemRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/handovers", handoverRoutes);
+app.use("/api/matches", matchRoutes);
 
 
 // Verify JWT token on every page load
@@ -376,7 +378,13 @@ app.use(
         etag: true,
         lastModified: true,
         setHeaders: (res, filePath) => {
-            if (/\.(?:jpg|jpeg|png|gif|webp|svg|ico|woff2?)$/i.test(filePath)) {
+            if (/sw\.js$/i.test(filePath)) {
+                res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+                res.setHeader("Service-Worker-Allowed", "/");
+            } else if (/manifest\.(?:webmanifest|json)$/i.test(filePath)) {
+                res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+                res.setHeader("Cache-Control", "public, max-age=3600");
+            } else if (/\.(?:jpg|jpeg|png|gif|webp|svg|ico|woff2?)$/i.test(filePath)) {
                 res.setHeader("Cache-Control", "public, max-age=2592000, stale-while-revalidate=86400");
             } else if (/\.(?:css|js)$/i.test(filePath)) {
                 res.setHeader("Cache-Control", "public, no-cache");

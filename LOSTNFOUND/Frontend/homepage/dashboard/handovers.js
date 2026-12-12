@@ -1019,6 +1019,28 @@
 
     function handleRealtimePacket(packet) {
         if (!packet || !packet.type) return;
+        if (packet.type === 'match:created') {
+            const alert = packet.data && packet.data.alert;
+            if (alert && alert._id) {
+                if (typeof window.prependPossibleMatch === 'function') {
+                    window.prependPossibleMatch(alert);
+                }
+                const matchedName = (alert.matchedItem && alert.matchedItem.itemName) || 'a found item';
+                const matchedId = alert.matchedItem && alert.matchedItem._id;
+                notify(`Possible match found for your lost item: "${matchedName}"!`, 'success');
+                if (window.LostKartPWA && typeof window.LostKartPWA.notify === 'function') {
+                    window.LostKartPWA.notify({
+                        title: 'Possible Match Found — LO$TKART',
+                        body: `${matchedName} may match your lost report.`,
+                        url: matchedId
+                            ? `/Inventory/inventory.html?item=${encodeURIComponent(String(matchedId))}`
+                            : '/homepage/dashboard/dashboard.html',
+                        tag: `lk-match-${alert._id}`
+                    });
+                }
+            }
+            return;
+        }
         if (
             packet.type === 'handover:created' ||
             packet.type === 'handover:updated' ||
@@ -1072,9 +1094,21 @@
         }
 
         if (eventType === 'handover:created') {
-            notify(`Verified handover unlocked for "${(incoming.item && incoming.item.itemName) || 'item'}"!`, 'success');
+            const itemName = (incoming.item && incoming.item.itemName) || 'item';
+            notify(`Verified handover unlocked for "${itemName}"!`, 'success');
+            if (window.LostKartPWA && typeof window.LostKartPWA.notify === 'function') {
+                window.LostKartPWA.notify({
+                    title: 'Claim Verified — LO$TKART',
+                    body: `Private handover chat & pickup PIN unlocked for "${itemName}".`,
+                    url: `/homepage/dashboard/dashboard.html?tab=handovers&handover=${encodeURIComponent(String(incoming._id))}`,
+                    tag: `lk-handover-${incoming._id}`
+                });
+            }
             if (typeof window.refreshDashboardReports === 'function') {
                 window.refreshDashboardReports();
+            }
+            if (typeof window.refreshPossibleMatches === 'function') {
+                window.refreshPossibleMatches();
             }
         } else if (eventType === 'handover:completed') {
             if (state.lastLocallyCompletedId !== String(incoming._id)) {
@@ -1083,10 +1117,25 @@
             if (typeof window.refreshDashboardReports === 'function') {
                 window.refreshDashboardReports();
             }
-        } else if (eventType === 'message:new' && !isViewingThread) {
+        } else if (eventType === 'message:new') {
             const msg = payload.message;
             if (msg && msg.senderRole !== incoming.viewerRole) {
-                notify(`New handover message from ${msg.senderName || incoming.counterparty.name}`, 'info');
+                const senderName = msg.senderName || incoming.counterparty.name;
+                if (!isViewingThread) {
+                    notify(`New handover message from ${senderName}`, 'info');
+                }
+                if (
+                    (document.visibilityState === 'hidden' || !isViewingThread) &&
+                    window.LostKartPWA &&
+                    typeof window.LostKartPWA.notify === 'function'
+                ) {
+                    window.LostKartPWA.notify({
+                        title: `Message from ${senderName}`,
+                        body: String(msg.body || 'New handover message').slice(0, 120),
+                        url: `/homepage/dashboard/dashboard.html?tab=handovers&handover=${encodeURIComponent(String(incoming._id))}`,
+                        tag: `lk-msg-${incoming._id}`
+                    });
+                }
             }
         }
     }

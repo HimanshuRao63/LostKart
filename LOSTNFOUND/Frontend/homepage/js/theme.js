@@ -557,10 +557,350 @@
         });
     }
 
+    // =========================================================
+    // LIGHTWEIGHT PWA: SERVICE WORKER, INSTALL UI & ALERTS
+    // =========================================================
+    const NOTIF_PREF_KEY = "lk_browser_alerts_v1";
+    let deferredInstallPrompt = null;
+
+    function isStandaloneMode() {
+        try {
+            return (
+                (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+                window.navigator.standalone === true
+            );
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function isIOSDevice() {
+        const ua = (window.navigator && window.navigator.userAgent ? window.navigator.userAgent : "").toLowerCase();
+        return /iphone|ipad|ipod/.test(ua);
+    }
+
+    function isEmbeddedIframe() {
+        try {
+            return window.self !== window.top;
+        } catch (_) {
+            return true;
+        }
+    }
+
+    function isMobileBrowser() {
+        const ua = (window.navigator && window.navigator.userAgent ? window.navigator.userAgent : "").toLowerCase();
+        return /android|iphone|ipad|ipod|mobile/.test(ua);
+    }
+
+    function ensurePwaHeadLinks() {
+        if (!document.head) return;
+        if (!document.head.querySelector('link[rel="manifest"]')) {
+            const manifestLink = document.createElement("link");
+            manifestLink.rel = "manifest";
+            manifestLink.href = "/manifest.webmanifest";
+            document.head.appendChild(manifestLink);
+        }
+        if (!document.head.querySelector('link[rel="apple-touch-icon"]')) {
+            const appleIcon = document.createElement("link");
+            appleIcon.rel = "apple-touch-icon";
+            appleIcon.href = "/icons/apple-touch-icon.png";
+            document.head.appendChild(appleIcon);
+        }
+    }
+
+    function showInstallGuideModal() {
+        let modal = document.getElementById("lkIosInstallModal");
+        if (!modal) {
+            modal = document.createElement("div");
+            modal.id = "lkIosInstallModal";
+            modal.className = "lk-ios-modal-backdrop";
+            modal.setAttribute("role", "dialog");
+            modal.setAttribute("aria-modal", "true");
+            modal.setAttribute("aria-labelledby", "lkIosInstallTitle");
+            modal.innerHTML =
+                '<div class="lk-ios-modal-card">' +
+                '<h3 id="lkIosInstallTitle">Install LO$TKART</h3>' +
+                '<p class="lk-ios-modal-desc" id="lkInstallModalDesc"></p>' +
+                '<ol class="lk-ios-modal-steps" id="lkInstallModalSteps"></ol>' +
+                '<div class="lk-ios-modal-actions" id="lkInstallModalActions"></div>' +
+                "</div>";
+            document.body.appendChild(modal);
+
+            const closeModal = () => {
+                modal.classList.remove("open");
+                modal.setAttribute("hidden", "");
+            };
+            modal.addEventListener("click", (ev) => {
+                if (ev.target === modal || ev.target.closest("#lkIosInstallClose")) closeModal();
+            });
+            document.addEventListener("keydown", (ev) => {
+                if (ev.key === "Escape" && modal.classList.contains("open")) closeModal();
+            });
+        }
+
+        const titleEl = modal.querySelector("#lkIosInstallTitle");
+        const descEl = modal.querySelector("#lkInstallModalDesc");
+        const stepsEl = modal.querySelector("#lkInstallModalSteps");
+        const actionsEl = modal.querySelector("#lkInstallModalActions");
+
+        const ios = isIOSDevice();
+        const inIframe = isEmbeddedIframe();
+        const mobile = isMobileBrowser();
+        const currentHref = window.location.href;
+
+        if (ios) {
+            titleEl.textContent = "Install LO$TKART on iPhone / iPad";
+            descEl.textContent = "Add LO$TKART to your home screen for one-tap campus access:";
+            stepsEl.innerHTML =
+                '<li>Tap the <strong>Share</strong> button in Safari&rsquo;s toolbar.</li>' +
+                '<li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>';
+            actionsEl.innerHTML =
+                '<button type="button" class="lk-ios-modal-close" id="lkIosInstallClose">Got it</button>';
+        } else if (inIframe) {
+            titleEl.textContent = "Open in Browser to Install";
+            descEl.textContent = "Browsers only allow installing web apps from a full browser tab (not inside a preview frame):";
+            stepsEl.innerHTML =
+                '<li>Click <strong>Open Full App</strong> below to launch LO$TKART in its own tab.</li>' +
+                '<li>Click <strong>Install App</strong> (or the install icon in your browser&rsquo;s address bar).</li>';
+            actionsEl.innerHTML =
+                '<a class="lk-ios-modal-link" href="' + currentHref.replace(/"/g, "&quot;") + '" target="_blank" rel="noopener noreferrer">' +
+                '<i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i> Open Full App</a>' +
+                '<button type="button" class="lk-ios-modal-close lk-ios-modal-secondary" id="lkIosInstallClose">Close</button>';
+        } else if (mobile) {
+            titleEl.textContent = "Install LO$TKART App";
+            descEl.textContent = "Add LO$TKART to your home screen for fast campus access:";
+            stepsEl.innerHTML =
+                '<li>Open your browser&rsquo;s menu (<strong>&vellip;</strong>) in the top corner.</li>' +
+                '<li>Tap <strong>Install app</strong> or <strong>Add to Home screen</strong>.</li>';
+            actionsEl.innerHTML =
+                '<button type="button" class="lk-ios-modal-close" id="lkIosInstallClose">Got it</button>';
+        } else {
+            titleEl.textContent = "Install LO$TKART App";
+            descEl.textContent = "Install LO$TKART on your device for quick standalone access:";
+            stepsEl.innerHTML =
+                '<li>In Chrome or Edge, click the <strong>Install</strong> icon at the right edge of the address bar (or open Menu &rarr; <strong>Install LO$TKART</strong>).</li>' +
+                '<li>In Safari on Mac, click <strong>File &rarr; Add to Dock</strong>.</li>';
+            actionsEl.innerHTML =
+                '<button type="button" class="lk-ios-modal-close" id="lkIosInstallClose">Got it</button>';
+        }
+
+        modal.removeAttribute("hidden");
+        requestAnimationFrame(() => modal.classList.add("open"));
+    }
+
+    function syncInstallButtons() {
+        const installed = isStandaloneMode();
+        const ios = isIOSDevice();
+        const canPrompt = Boolean(deferredInstallPrompt);
+        const shouldShow = !installed;
+
+        document.querySelectorAll("[data-lk-pwa-install]").forEach((btn) => {
+            btn.hidden = !shouldShow;
+            const labelSpan = btn.querySelector("[data-lk-pwa-install-label]");
+            if (labelSpan) {
+                labelSpan.textContent = ios && !canPrompt ? "Install on iOS" : "Install App";
+            }
+            btn.setAttribute("aria-label", ios && !canPrompt ? "Install LO$TKART on iOS" : "Install LO$TKART App");
+        });
+    }
+
+    async function promptInstall() {
+        if (isStandaloneMode()) {
+            if (typeof window.showToast === "function") {
+                window.showToast("LO$TKART is already installed on this device.", "info");
+            }
+            return false;
+        }
+        if (deferredInstallPrompt) {
+            try {
+                await deferredInstallPrompt.prompt();
+                const choice = await deferredInstallPrompt.userChoice;
+                if (choice && choice.outcome === "accepted") {
+                    deferredInstallPrompt = null;
+                    syncInstallButtons();
+                    if (typeof window.showToast === "function") {
+                        window.showToast("LO$TKART installed to your device!", "success");
+                    }
+                    return true;
+                }
+            } catch (_) {
+                // Fall back to install guide modal if native prompt fails
+            }
+            return false;
+        }
+        showInstallGuideModal();
+        return true;
+    }
+
+    function getNotificationState() {
+        if (typeof window === "undefined" || !("Notification" in window)) return "unsupported";
+        if (Notification.permission === "denied") return "denied";
+        if (Notification.permission === "granted" && localStorage.getItem(NOTIF_PREF_KEY) !== "off") {
+            return "enabled";
+        }
+        return "disabled";
+    }
+
+    function syncNotificationButtons() {
+        const state = getNotificationState();
+        document.querySelectorAll("[data-lk-notif-toggle]").forEach((btn) => {
+            if (state === "unsupported") {
+                btn.hidden = true;
+                return;
+            }
+            btn.hidden = false;
+            const isOn = state === "enabled";
+            btn.classList.toggle("is-active", isOn);
+            btn.setAttribute("aria-pressed", String(isOn));
+            const label = btn.querySelector("[data-lk-notif-label]");
+            const icon = btn.querySelector("i");
+            if (state === "denied") {
+                if (label) label.textContent = "Alerts Blocked";
+                btn.title = "Browser notifications are blocked in site settings";
+            } else if (isOn) {
+                if (label) label.textContent = "Alerts On";
+                btn.title = "Browser alerts enabled — click to mute";
+            } else {
+                if (label) label.textContent = "Enable Alerts";
+                btn.title = "Get browser alerts for new matches and handover messages";
+            }
+            if (icon) {
+                icon.className = isOn ? "fa-solid fa-bell" : "fa-regular fa-bell";
+            }
+        });
+    }
+
+    async function toggleNotifications() {
+        const state = getNotificationState();
+        if (state === "unsupported") {
+            if (typeof window.showToast === "function") {
+                window.showToast("Browser notifications are not supported on this device.", "info");
+            }
+            return false;
+        }
+        if (state === "denied") {
+            if (typeof window.showToast === "function") {
+                window.showToast("Notifications are blocked in browser settings. Enable them to receive alerts.", "warning");
+            }
+            syncNotificationButtons();
+            return false;
+        }
+        if (state === "enabled") {
+            localStorage.setItem(NOTIF_PREF_KEY, "off");
+            syncNotificationButtons();
+            if (typeof window.showToast === "function") {
+                window.showToast("Browser alerts muted. In-app alerts remain active.", "info");
+            }
+            return false;
+        }
+        try {
+            const perm =
+                Notification.permission === "granted"
+                    ? "granted"
+                    : await Notification.requestPermission();
+            if (perm === "granted") {
+                localStorage.setItem(NOTIF_PREF_KEY, "on");
+                syncNotificationButtons();
+                if (typeof window.showToast === "function") {
+                    window.showToast("Browser alerts enabled for matches & handover messages!", "success");
+                }
+                return true;
+            }
+            syncNotificationButtons();
+            if (typeof window.showToast === "function") {
+                window.showToast("Permission not granted. You'll still see alerts in your Dashboard.", "info");
+            }
+        } catch (_) {
+            syncNotificationButtons();
+        }
+        return false;
+    }
+
+    async function dispatchBrowserNotification({ title, body, url = "/homepage/dashboard/dashboard.html", tag = "lostkart-alert" }) {
+        if (getNotificationState() !== "enabled") return false;
+        try {
+            if ("serviceWorker" in navigator) {
+                const reg = await navigator.serviceWorker.ready;
+                if (reg && typeof reg.showNotification === "function") {
+                    await reg.showNotification(title || "LO$TKART Update", {
+                        body: body || "",
+                        icon: "/icons/pwa-192x192.png",
+                        badge: "/icons/pwa-192x192.png",
+                        tag,
+                        renotify: true,
+                        data: { url }
+                    });
+                    return true;
+                }
+            }
+            const n = new Notification(title || "LO$TKART Update", {
+                body: body || "",
+                icon: "/icons/pwa-192x192.png",
+                tag
+            });
+            n.onclick = () => {
+                window.focus();
+                if (url && window.location.pathname !== url) {
+                    window.location.href = url;
+                }
+            };
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        syncInstallButtons();
+    });
+
+    window.addEventListener("appinstalled", () => {
+        deferredInstallPrompt = null;
+        syncInstallButtons();
+    });
+
+    window.addEventListener("offline", () => {
+        if (typeof window.showToast === "function") {
+            window.showToast("You're offline — cached pages & saved drafts remain available.", "warning");
+        }
+    });
+
+    window.addEventListener("online", () => {
+        if (typeof window.showToast === "function") {
+            window.showToast("Back online — syncing latest campus updates.", "success");
+        }
+    });
+
+    if ("serviceWorker" in navigator) {
+        window.addEventListener("load", () => {
+            navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+        });
+    }
+
+    window.LostKartPWA = {
+        isStandalone: isStandaloneMode,
+        isIOS: isIOSDevice,
+        canInstall: () => !isStandaloneMode(),
+        promptInstall,
+        showInstallGuide: showInstallGuideModal,
+        showIOSGuide: showInstallGuideModal,
+        syncInstallButtons,
+        getNotificationState,
+        toggleNotifications,
+        syncNotificationButtons,
+        notify: dispatchBrowserNotification
+    };
+
+    ensurePwaHeadLinks();
+
     document.addEventListener("DOMContentLoaded", () => {
         updateIcon(localStorage.getItem(STORAGE_KEY) || "light");
         initGlobalPullToRefresh();
         syncAdminNavbarButton();
+        syncInstallButtons();
+        syncNotificationButtons();
 
         const handlePrefetchIntent = (e) => {
             const link = e.target && e.target.closest ? e.target.closest("a[href]") : null;
@@ -571,6 +911,22 @@
         document.addEventListener("pointerenter", handlePrefetchIntent, true);
         document.addEventListener("touchstart", handlePrefetchIntent, { passive: true });
         document.addEventListener("focusin", handlePrefetchIntent, true);
+
+        // Wire in-app PWA install buttons & opt-in browser alert toggles via delegation
+        document.addEventListener("click", (e) => {
+            const installBtn = e.target && e.target.closest ? e.target.closest("[data-lk-pwa-install]") : null;
+            if (installBtn) {
+                e.preventDefault();
+                promptInstall();
+                return;
+            }
+            const notifBtn = e.target && e.target.closest ? e.target.closest("[data-lk-notif-toggle]") : null;
+            if (notifBtn) {
+                e.preventDefault();
+                toggleNotifications();
+                return;
+            }
+        });
 
         // Smooth non-blocking animation overlay between internal page navigations
         document.addEventListener("click", (e) => {
@@ -597,5 +953,7 @@
 
     window.addEventListener("pageshow", () => {
         syncAdminNavbarButton();
+        syncInstallButtons();
+        syncNotificationButtons();
     });
 })();

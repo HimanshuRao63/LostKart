@@ -1,4 +1,5 @@
 const { buildHandoverEmailPayload } = require('./handoverLogic');
+const { buildMatchAlertEmailPayload } = require('./matchLogic');
 
 async function sendSingleResendEmail({ to, subject, text, html }) {
     if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM || !to) {
@@ -21,7 +22,7 @@ async function sendSingleResendEmail({ to, subject, text, html }) {
         });
         return { sent: resp.ok, status: resp.status };
     } catch (err) {
-        console.warn('[LostKart] Handover email delivery skipped:', err.message);
+        console.warn('[LostKart] Email delivery skipped:', err.message);
         return { sent: false, reason: 'network_error' };
     }
 }
@@ -67,6 +68,22 @@ async function sendHandoverVerifiedEmails({ reporter, claimant, item, portalUrl 
     };
 }
 
+async function sendMatchAlertEmail({ recipient, sourceItem, matchedItem, reasons = [], portalUrl = '' }) {
+    if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM || !recipient || !recipient.email) {
+        return { sent: false, mode: 'in-app-only' };
+    }
+    const payload = buildMatchAlertEmailPayload({
+        recipientName: recipient.name,
+        sourceItemName: sourceItem && sourceItem.itemName,
+        matchedItem,
+        reasons,
+        portalUrl
+    });
+    const result = await sendSingleResendEmail({ to: recipient.email, ...payload });
+    return { sent: Boolean(result && result.sent), mode: result && result.sent ? 'email' : 'in-app-only' };
+}
+
 module.exports = {
-    sendHandoverVerifiedEmails
+    sendHandoverVerifiedEmails,
+    sendMatchAlertEmail
 };

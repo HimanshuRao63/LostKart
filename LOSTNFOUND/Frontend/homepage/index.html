@@ -14,7 +14,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-    <script src="./js/theme.js?v=20261211"></script>
+    <script src="./js/theme.js?v=20261212c"></script>
     <script src="./authGuard.js"></script>
     <script src="./js/toast.js" defer></script>
     <script src="./js/networkForm.js" defer></script>
@@ -29,6 +29,12 @@
     <meta name="author" content="LO$TKART">
     <meta name="robots" content="index, follow">
     <meta name="theme-color" content="#001f3f">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="LO$TKART">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
     <link rel="canonical" href="https://www.lostkart.in/">
 
     <!-- Open Graph (OG) Tags for Facebook, LinkedIn, WhatsApp -->
@@ -57,7 +63,7 @@
     <link rel="stylesheet" href="./css/home.css?v=5">
     <link rel="stylesheet" href="./css/howitworks.css?v=5">
     <link rel="stylesheet" href="./css/about.css?v=5">
-    <link rel="stylesheet" href="./css/theme-utils.css?v=20261211">
+    <link rel="stylesheet" href="./css/theme-utils.css?v=20261212d">
 
     <!-- SEO: JSON-LD Structured Data (WebApplication + FAQPage) -->
     <script type="application/ld+json">
@@ -195,6 +201,10 @@
                         <a href="./update profile/update-profile.html"><i class="fa-solid fa-pen-to-square"></i> Update
                             Profile</a>
                         <a href="./dashboard/dashboard.html"><i class="fa-solid fa-gauge-high"></i> Dashboard</a>
+                        <button type="button" class="lk-pwa-install-btn" data-lk-pwa-install hidden>
+                            <i class="fa-solid fa-download" aria-hidden="true"></i>
+                            <span data-lk-pwa-install-label>Install App</span>
+                        </button>
                         <a href="../login/login.html" class="logout"><i class="fa-solid fa-right-from-bracket"></i>
                             Logout</a>
                     </div>
@@ -253,6 +263,10 @@
                 <a href="#about" class="mobile-nav-btn"><i class="fa-solid fa-circle-info"></i> About</a>
                 <a href="#how-it-works" class="mobile-nav-btn"><i class="fa-solid fa-gears"></i> How It Works</a>
                 <a href="#faq" class="mobile-nav-btn"><i class="fa-solid fa-circle-question"></i> FAQ</a>
+                <button type="button" class="lk-pwa-install-btn" data-lk-pwa-install hidden>
+                    <i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i>
+                    <span data-lk-pwa-install-label>Install App</span>
+                </button>
             </nav>
         </div>
     </div>
