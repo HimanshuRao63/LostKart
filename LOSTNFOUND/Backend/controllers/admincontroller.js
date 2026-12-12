@@ -6,6 +6,7 @@ const Handover = require('../models/handover');
 const { memoryStore, isDbConnected } = require('../DB/memoryStore');
 const { provisionHandoverForVerifiedClaim } = require('./handovercontroller');
 const { invalidatePublicItemsCache } = require('./itemcontroller');
+const { generateMatchesForApprovedItem } = require('./matchcontroller');
 
 const ALLOWED_ITEM_STATUSES = new Set(['pending', 'approved', 'rejected', 'claimed', 'returned']);
 const ALLOWED_CLAIM_DECISIONS = new Set(['verified', 'rejected']);
@@ -94,6 +95,11 @@ exports.moderateItem = async (req, res) => {
 
         invalidatePublicItemsCache();
         console.log(`[ADMIN] Item "${updatedItem.itemName}" updated -> status: "${updatedItem.verificationStatus}" | showImage: ${updatedItem.showImage}`);
+
+        if (status === 'approved') {
+            const portalUrl = `${req.protocol}://${req.get('host')}`;
+            generateMatchesForApprovedItem({ approvedItem: updatedItem, portalUrl }).catch(() => {});
+        }
 
         res.status(200).json({
             message: `Item marked as ${status}.`,

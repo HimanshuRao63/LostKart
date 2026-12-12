@@ -347,5 +347,173 @@ if (reportTable) {
     });
 }
 
+/* =========================================================
+   AUTOMATIC LOST <-> FOUND POSSIBLE MATCHES
+   ========================================================= */
+let possibleMatches = [];
+
+function getMatchesToken() {
+    return (
+        localStorage.getItem("token") ||
+        localStorage.getItem("jwt_token") ||
+        localStorage.getItem("authToken") ||
+        ""
+    );
+}
+
+function formatMatchDate(dateVal) {
+    if (!dateVal) return "";
+    const d = new Date(dateVal);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+function formatMatchCategory(cat) {
+    const raw = String(cat || "Other").trim();
+    if (raw.toLowerCase() === "stationary") return "Stationery";
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+function renderPossibleMatches() {
+    const section = document.getElementById("possibleMatchesSection");
+    const listEl = document.getElementById("possibleMatchesList");
+    const countEl = document.getElementById("possibleMatchesCount");
+    if (!section || !listEl) return;
+
+    if (!Array.isArray(possibleMatches) || possibleMatches.length === 0) {
+        section.hidden = true;
+        listEl.innerHTML = "";
+        if (countEl) countEl.textContent = "0";
+        return;
+    }
+
+    section.hidden = false;
+    if (countEl) countEl.textContent = String(possibleMatches.length);
+    listEl.innerHTML = "";
+
+    possibleMatches.forEach((alert) => {
+        const matched = alert.matchedItem || {};
+        const source = alert.sourceItem || {};
+        const row = document.createElement("div");
+        row.className = "match-row";
+        row.setAttribute("data-match-id", String(alert._id));
+
+        const thumb = document.createElement("img");
+        thumb.className = "match-thumb";
+        thumb.src = matched.imagePath || "../../Images/logo.jpg";
+        thumb.alt = matched.itemName || "Matched item";
+        thumb.loading = "lazy";
+        thumb.decoding = "async";
+        thumb.onerror = function () {
+            this.src = "../../Images/logo.jpg";
+        };
+
+        const body = document.createElement("div");
+        body.className = "match-body";
+
+        const title = document.createElement("h3");
+        title.className = "match-item-title";
+        title.textContent = matched.itemName || "Found Item";
+
+        const metaParts = [formatMatchCategory(matched.category)];
+        if (matched.location) metaParts.push(matched.location);
+        const dateStr = formatMatchDate(matched.date || matched.createdAt);
+        if (dateStr) metaParts.push(dateStr);
+
+        const metaLine = document.createElement("div");
+        metaLine.className = "match-meta-line";
+        metaLine.textContent = metaParts.join(" · ");
+
+        const sourceLine = document.createElement("div");
+        sourceLine.className = "match-source-line";
+        const reasons = Array.isArray(alert.matchReasons) && alert.matchReasons.length > 0
+            ? ` · ${alert.matchReasons.join(" · ")}`
+            : "";
+        sourceLine.textContent = `Matches your lost report "${source.itemName || "Lost Item"}"${reasons}`;
+
+        body.append(title, metaLine, sourceLine);
+
+        const actions = document.createElement("div");
+        actions.className = "match-actions";
+
+        const claimLink = document.createElement("a");
+        claimLink.className = "match-claim-link";
+        claimLink.href = `../../Inventory/inventory.html?item=${encodeURIComponent(String(matched._id || ""))}`;
+        claimLink.innerHTML = '<i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> View &amp; Claim';
+
+        const dismissBtn = document.createElement("button");
+        dismissBtn.type = "button";
+        dismissBtn.className = "match-dismiss-btn";
+        dismissBtn.textContent = "Dismiss";
+        dismissBtn.addEventListener("click", () => dismissMatchAlert(String(alert._id)));
+
+        actions.append(claimLink, dismissBtn);
+        row.append(thumb, body, actions);
+        listEl.appendChild(row);
+    });
+}
+
+async function loadPossibleMatches() {
+    const token = getMatchesToken();
+    if (!token) return;
+
+    try {
+        const res = await fetch("/api/matches", {
+            method: "GET",
+            headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json"
+            },
+            cache: "no-store"
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        possibleMatches = Array.isArray(data && data.matches) ? data.matches : [];
+        renderPossibleMatches();
+    } catch (_) {
+        // Silent fail on transient disconnect
+    }
+}
+
+async function dismissMatchAlert(alertId) {
+    const token = getMatchesToken();
+    if (!token || !alertId) return;
+
+    const prev = possibleMatches.slice();
+    possibleMatches = possibleMatches.filter((m) => String(m._id) !== String(alertId));
+    renderPossibleMatches();
+
+    try {
+        const res = await fetch(`/api/matches/${encodeURIComponent(alertId)}/dismiss`, {
+            method: "PATCH",
+            headers: {
+                Authorization: `Bearer ${token}`,
+                "Content-Type": "application/json"
+            }
+        });
+        if (!res.ok) throw new Error("Dismiss failed");
+        if (typeof window.showToast === "function") {
+            window.showToast("Match alert dismissed.", "info");
+        }
+    } catch (_) {
+        possibleMatches = prev;
+        renderPossibleMatches();
+        if (typeof window.showToast === "function") {
+            window.showToast("Could not dismiss match right now. Please try again.", "error");
+        }
+    }
+}
+
+window.refreshPossibleMatches = loadPossibleMatches;
+window.prependPossibleMatch = function (alert) {
+    if (!alert || !alert._id) return;
+    if (possibleMatches.some((m) => String(m._id) === String(alert._id))) return;
+    possibleMatches = [alert, ...possibleMatches];
+    renderPossibleMatches();
+};
+
 // Initialize on page load
-document.addEventListener("DOMContentLoaded", loadReports);
+document.addEventListener("DOMContentLoaded", () => {
+    loadReports();
+    loadPossibleMatches();
+});

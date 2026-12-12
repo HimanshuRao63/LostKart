@@ -5,6 +5,7 @@ const {
     generateHandoverPin,
     hashHandoverPin
 } = require('../utils/handoverLogic');
+const { sanitizeMatchedItemPreview } = require('../utils/matchLogic');
 
 function generateObjectId() {
     return crypto.randomBytes(12).toString('hex');
@@ -44,6 +45,7 @@ function createMemoryStore({ seed = true } = {}) {
     const items = [];
     const claims = [];
     const handovers = [];
+    const matchAlerts = [];
 
     if (seed) {
         const now = new Date();
@@ -769,6 +771,102 @@ function createMemoryStore({ seed = true } = {}) {
                 item.updatedAt = now;
             }
             return handover;
+        },
+
+        // ==========================================
+        // AUTOMATIC LOST <-> FOUND MATCH ALERTS
+        // ==========================================
+        getOppositeApprovedItems(targetItem) {
+            if (!targetItem) return [];
+            const oppositeStatus = targetItem.status === 'found' ? 'lost' : 'found';
+            return items
+                .filter((i) => i.status === oppositeStatus && i.verificationStatus === 'approved' && i.isVisible !== false)
+                .map((i) => {
+                    const rep = i.reportedBy ? users.find((u) => String(u._id) === String(i.reportedBy)) : null;
+                    return {
+                        ...i,
+                        reportedBy: rep ? { _id: rep._id, name: rep.name, email: rep.email, isBlocked: rep.isBlocked } : i.reportedBy
+                    };
+                });
+        },
+
+        upsertMatchAlert({ recipientId, sourceItemId, matchedItemId, matchReasons = [], score = 0, emailSent = false }) {
+            const recId = String(recipientId);
+            const srcId = String(sourceItemId);
+            const matId = String(matchedItemId);
+            const existing = matchAlerts.find(
+                (a) =>
+                    String(a.recipientId) === recId &&
+                    String(a.sourceItemId) === srcId &&
+                    String(a.matchedItemId) === matId
+            );
+            if (existing) {
+                return { alert: { ...existing }, created: false };
+            }
+            const now = new Date();
+            const alert = {
+                _id: generateObjectId(),
+                recipientId: recId,
+                sourceItemId: srcId,
+                matchedItemId: matId,
+                matchReasons: Array.isArray(matchReasons) ? matchReasons.slice(0, 3) : [],
+                score: Number(score) || 0,
+                status: 'unread',
+                emailSent: Boolean(emailSent),
+                createdAt: now,
+                updatedAt: now
+            };
+            matchAlerts.push(alert);
+            return { alert: { ...alert }, created: true };
+        },
+
+        getActiveMatchAlertsForUser(userId) {
+            const recId = String(userId);
+            const active = [];
+            for (const alert of matchAlerts) {
+                if (String(alert.recipientId) !== recId || alert.status === 'dismissed') continue;
+                const sourceItem = items.find((i) => String(i._id) === String(alert.sourceItemId));
+                const matchedItem = items.find((i) => String(i._id) === String(alert.matchedItemId));
+                if (!sourceItem || !matchedItem) continue;
+                if (
+                    sourceItem.verificationStatus !== 'approved' ||
+                    sourceItem.isVisible === false ||
+                    matchedItem.verificationStatus !== 'approved' ||
+                    matchedItem.isVisible === false
+                ) {
+                    continue;
+                }
+                const matchedReporter = matchedItem.reportedBy
+                    ? users.find((u) => String(u._id) === String(matchedItem.reportedBy))
+                    : null;
+                if (matchedReporter && matchedReporter.isBlocked) continue;
+
+                active.push({
+                    _id: String(alert._id),
+                    status: alert.status,
+                    matchReasons: alert.matchReasons || [],
+                    createdAt: alert.createdAt,
+                    sourceItem: {
+                        _id: String(sourceItem._id),
+                        status: sourceItem.status,
+                        itemName: sourceItem.itemName || 'Your Report',
+                        category: sourceItem.category || 'other',
+                        location: sourceItem.location || ''
+                    },
+                    matchedItem: sanitizeMatchedItemPreview(matchedItem)
+                });
+            }
+            return active.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        },
+
+        dismissMatchAlert(alertId, userId) {
+            const alert = matchAlerts.find(
+                (a) => String(a._id) === String(alertId) && String(a.recipientId) === String(userId)
+            );
+            if (!alert) return null;
+            alert.status = 'dismissed';
+            alert.updatedAt = new Date();
+            return { ...alert };
         }
     };
 }

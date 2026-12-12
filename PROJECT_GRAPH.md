@@ -24,7 +24,8 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
     │   │   ├── user.js                           # Mongoose User schema (identity, password policy, role, block, reset OTP)
     │   │   ├── item.js                           # Mongoose Item schema (lost/found report, moderation, returned status, visibility & compound indexes)
     │   │   ├── claim.js                          # Mongoose Claim schema (5 ownership proof fields, admin decision & lookup indexes)
-    │   │   └── handover.js                       # Mongoose Handover schema (verified claim chat, contact opt-in & 6-digit PIN)
+    │   │   ├── handover.js                       # Mongoose Handover schema (verified claim chat, contact opt-in & 6-digit PIN)
+    │   │   └── matchAlert.js                     # Mongoose MatchAlert schema (deduplicated automatic Lost <-> Found match alerts)
     │   ├── middleware/
     │   │   ├── token.js                          # Bearer JWT verification middleware attaching req.user
     │   │   ├── verifyAdmin.js                    # Admin role & active (non-blocked) account guard middleware
@@ -34,12 +35,14 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
     │   │   ├── itemRoutes.js                     # /api/items router + Multer/Cloudinary/memory storage setup
     │   │   ├── adminRoutes.js                    # /api/admin router (all routes guarded by verifyToken + verifyAdmin)
     │   │   ├── handoverRoutes.js                 # /api/handovers router (JWT-protected private chat, contact unlock & PIN)
+    │   │   ├── matchRoutes.js                    # /api/matches router (JWT-protected automatic Lost <-> Found match alerts & dismiss)
     │   │   └── upload.js                         # Legacy commented-out upload router (inactive)
     │   ├── controllers/
     │   │   ├── authcontroller.js                 # Register, login, getMe, and 2-step forgot/reset password logic
     │   │   ├── itemcontroller.js                 # Report found/lost items, 15s cached public feed + Cloudinary f_auto/q_auto transforms, OG share page & claims
-    │   │   ├── admincontroller.js                # Lean pending/all queries, moderation + cache invalidation, visibility, delete, user block, claims + handover init
-    │   │   └── handovercontroller.js             # Participant-scoped handover list/detail, messaging, contact opt-in & 6-digit PIN
+    │   │   ├── admincontroller.js                # Lean pending/all queries, moderation + cache invalidation + match trigger, visibility, delete, user block, claims + handover init
+    │   │   ├── handovercontroller.js             # Participant-scoped handover list/detail, messaging, contact opt-in & 6-digit PIN
+    │   │   └── matchcontroller.js                # Automatic Lost <-> Found match generation on approval, live WS/SSE push, optional Resend email, list & dismiss
     │   └── utils/
     │       ├── passwordReset.js                  # Password regex, JWT secret getter, SHA-256 OTP generation & timing-safe check
     │       ├── passwordReset.test.js             # node:test suite for passwordReset utilities
@@ -51,29 +54,34 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
     │       ├── typewriterLogic.test.js           # node:test suite for typewriterLogic
     │       ├── handoverLogic.js                  # Pure 6-digit PIN hash/verify, participant auth, contact projection & chat helpers
     │       ├── handoverLogic.test.js             # node:test suite for handoverLogic
+    │       ├── matchLogic.js                     # Pure deterministic Lost <-> Found scoring engine, hidden-photo masking & match email builder
+    │       ├── matchLogic.test.js                # node:test suite for matchLogic
     │       ├── featureLogic.js                   # Pure pull-to-refresh math, inventory search/sort & rejection reason helpers
     │       ├── featureLogic.test.js              # node:test suite for featureLogic
-    │       ├── handoverEmail.js                  # Resend REST email dispatcher for verified handovers with graceful fallback
-    │       └── handoverHub.js                    # Authenticated dual WebSocket (/ws/handovers) + SSE (/api/handovers/stream) hub for live handover sync
+    │       ├── handoverEmail.js                  # Resend REST email dispatcher for verified handovers & match alerts with graceful fallback
+    │       └── handoverHub.js                    # Authenticated dual WebSocket (/ws/handovers) + SSE (/api/handovers/stream) hub for live handover & match sync
     └── Frontend/
         ├── vercel.json                           # Vercel root redirect & /api/* proxy rewrite to Render backend
+        ├── manifest.webmanifest                  # Compliant PWA Web App Manifest (192/512/maskable icons, standalone mode, campus shortcuts)
+        ├── sw.js                                 # Lean root-scope Service Worker (SWR static cache, offline HTML fallback, API/WS/SSE bypass, notification clicks)
+        ├── icons/                                # Compliant PNG PWA icons (pwa-192x192.png, pwa-512x512.png, pwa-maskable-512x512.png, apple-touch-icon.png)
         ├── robots.txt                            # Search crawler rules (allows public pages, disallows /Admin/, /api/, dashboard & profile)
         ├── sitemap.xml                           # XML sitemap of public campus Lost & Found pages
         ├── 404.html                              # Custom 404 error page for unmatched non-API routes (root-absolute assets)
         ├── homepage/
-        │   ├── index.html                        # Main landing portal (hero, live stats, categories, about, 6-section FAQ, WebApplication + FAQPage JSON-LD, footer)
+        │   ├── index.html                        # Main landing portal (hero, live stats, categories, about, 6-section FAQ, WebApplication + FAQPage JSON-LD, PWA install, footer)
         │   ├── script.js                         # Greeting, rotating taglines, SWR live stats, scroll reveals & nav controls
         │   ├── authGuard.js                      # Instant local JWT exp check (0ms paint), background /api/auth/verify with 60s session cache, bfcache guard & logout
         │   ├── privacy-policy.html               # Static privacy policy page (covers handover chat, opt-in contact auto-revocation, hidden-photo & PIN verification)
         │   ├── js/
-        │   │   ├── theme.js                      # Light/dark theme, non-blocking async Google Fonts, hover/touch link prefetching, frosted-glass radar route-transition overlay, admin-only Admin Panel navbar shortcut & pull-to-refresh
+        │   │   ├── theme.js                      # Light/dark theme, async fonts, link prefetch, radar route overlay, admin navbar shortcut, pull-to-refresh & LostKartPWA (SW, install UI, iOS modal, opt-in browser alerts)
         │   │   ├── toast.js                      # Global toast notifications (window.showToast)
         │   │   └── networkForm.js                # Weak-network toolkit (window.LostKartNet: compression, drafts, retry, outbox, cache)
         │   ├── css/                              # style.css, home.css, howitworks.css, about.css, theme-utils.css
         │   ├── dashboard/
-        │   │   ├── dashboard.html                # User dashboard: My Reports + Verified Handovers alert & private chat workspace
-        │   │   ├── dashboard.js                  # SWR per-user cached /api/items/my-reports, renders KPI counts, search & status filter
-        │   │   ├── handovers.js                  # Real-time WebSocket + SSE chat with optimistic sending, contact unlock & 6-digit pickup PIN client
+        │   │   ├── dashboard.html                # User dashboard: Possible Matches strip, My Reports, Verified Handovers & opt-in Alerts/Install controls
+        │   │   ├── dashboard.js                  # SWR /api/items/my-reports + /api/matches loader, dismissal & live match prepend
+        │   │   ├── handovers.js                  # Real-time WebSocket + SSE client for handover chat, match:created push & opt-in browser notifications
         │   │   └── dashboard.css                 # User dashboard & handover workspace stylesheet (light + dark)
         │   └── update profile/
         │       ├── update-profile.html           # User profile view/edit form (email & mobile editable)
@@ -163,7 +171,9 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 | `PATCH /api/handovers/:id/contact` | `verifyToken` | `controllers/handovercontroller.js#toggleContactShare` |
 | `POST /api/handovers/:id/regenerate-pin` | `verifyToken` | `controllers/handovercontroller.js#regeneratePin` (claimant-only) |
 | `POST /api/handovers/:id/verify-pin` | `verifyToken` | `controllers/handovercontroller.js#verifyPin` (reporter-only; marks item `returned`) |
-| `WS /ws/handovers?token=<jwt>` | JWT Handshake | `utils/handoverHub.js` (real-time handover & chat events) |
+| `GET /api/matches` | `verifyToken` | `controllers/matchcontroller.js#getMyMatchAlerts` (active Lost <-> Found possible matches with hidden-photo masking) |
+| `PATCH /api/matches/:id/dismiss` | `verifyToken` | `controllers/matchcontroller.js#dismissMyMatchAlert` (dismisses a match alert for current user) |
+| `WS /ws/handovers?token=<jwt>` | JWT Handshake | `utils/handoverHub.js` (real-time handover, chat & `match:created` events) |
 
 > **API Base URL Note:** All frontend pages (including `login/login.js` and `Inventory/inventory.js`) use relative `/api/...` paths so requests always target the active backend or Vercel proxy.
 
