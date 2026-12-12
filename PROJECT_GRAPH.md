@@ -63,9 +63,10 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
     │       └── handoverHub.js                    # Authenticated dual WebSocket (/ws/handovers, maxPayload 16KB, block check, disconnectUser) + SSE hub
     └── Frontend/
         ├── vercel.json                           # Vercel root redirect & /api/* proxy rewrite to Render backend
+        ├── favicon.ico                           # Multi-size (16/32/48px) root favicon for browsers & Google Search
         ├── manifest.webmanifest                  # Compliant PWA Web App Manifest (192/512/maskable icons, standalone mode, campus shortcuts)
         ├── sw.js                                 # Lean root-scope Service Worker (SWR static cache, offline HTML fallback, API/WS/SSE bypass, notification clicks)
-        ├── icons/                                # Compliant PNG PWA icons (pwa-192x192.png, pwa-512x512.png, pwa-maskable-512x512.png, apple-touch-icon.png)
+        ├── icons/                                # Compliant PNG icons (favicon-32x32.png, favicon-48x48.png, pwa-192x192.png, pwa-512x512.png, pwa-maskable-512x512.png, apple-touch-icon.png)
         ├── robots.txt                            # Search crawler rules (allows public pages, disallows /Admin/, /api/, dashboard & profile)
         ├── sitemap.xml                           # XML sitemap of public campus Lost & Found pages
         ├── 404.html                              # Custom 404 error page for unmatched non-API routes (root-absolute assets)

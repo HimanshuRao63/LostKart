@@ -1,7 +1,9 @@
-const CACHE_NAME = 'lostkart-shell-v5';
+const CACHE_NAME = 'lostkart-shell-v6';
 const CORE_SHELL_ASSETS = [
     '/manifest.webmanifest',
+    '/favicon.ico',
     '/Images/logo.jpg',
+    '/icons/favicon-48x48.png',
     '/icons/pwa-192x192.png',
     '/icons/pwa-512x512.png',
     '/icons/apple-touch-icon.png',
