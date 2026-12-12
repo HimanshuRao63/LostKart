@@ -90,8 +90,8 @@ async function fetchItems() {
             // Re-render in place while preserving user's current category, search query, and open modal
             applyInventoryFilters();
             const requestedItemId = (new URLSearchParams(window.location.search).get('item') || '').trim();
-            const modalEl = document.getElementById('itemDetailModal');
-            const modalOpen = modalEl && modalEl.classList.contains('show');
+            const modalEl = document.getElementById('itemModalOverlay');
+            const modalOpen = modalEl && modalEl.classList.contains('active');
             if (requestedItemId && !modalOpen && allItems.some((item) => String(item._id) === requestedItemId)) {
                 openItemModal(requestedItemId);
             }
@@ -138,8 +138,9 @@ function displayItems(items) {
 
     container.innerHTML = items
         .map((item, idx) => {
+            const safeItemId = escapeHtml(String(item._id || ''));
             const itemName = escapeHtml(item.itemName || item.title || item.category || 'Reported Item');
-            const imageSrc = item.imagePath || 'https://placehold.co/400x300?text=No+Image';
+            const imageSrc = escapeHtml(safeImageSrc(item.imagePath));
             const itemLocation = escapeHtml(item.location || 'Unknown location');
             const itemCategory = escapeHtml(item.category || 'other');
             const itemType = item.status === 'lost' ? 'Lost' : 'Found';
@@ -147,7 +148,7 @@ function displayItems(items) {
             const imgLoadingAttr = idx < 3 ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"';
 
             return `
-            <div class="item-card" data-category="${itemCategory}" style="animation-delay: ${delayMs}ms;" onclick="openItemModal('${item._id}')">
+            <div class="item-card" data-item-id="${safeItemId}" data-category="${itemCategory}" style="animation-delay: ${delayMs}ms;">
                 <div class="item-image">
                     <img src="${imageSrc}"
                          alt="${itemName}"
@@ -269,7 +270,7 @@ function openItemModal(itemId) {
     if (!item) return;
 
     const modalImg = document.getElementById('modalItemImage');
-    if (modalImg) modalImg.src = item.imagePath || 'https://placehold.co/400x300?text=No+Image';
+    if (modalImg) modalImg.src = safeImageSrc(item.imagePath);
 
     const modalName = document.getElementById('modalItemName');
     if (modalName) modalName.textContent = item.itemName || item.category || 'Reported Item';
@@ -294,14 +295,14 @@ function openItemModal(itemId) {
 
     const actionContainer = document.getElementById('modalActionContainer');
     if (actionContainer) {
-        const safeId = escapeHtml(String(item._id));
+        const safeId = escapeHtml(String(item._id || ''));
         if (item.status === 'found') {
             actionContainer.innerHTML = `
     <div class="modal-action-row">
-        <button type="button" class="claim-btn" onclick="openClaimModal('${safeId}')">
+        <button type="button" class="claim-btn" data-claim-item="${safeId}">
             <i class="fa-solid fa-shield-halved me-1"></i> Claim This Item
         </button>
-        <button type="button" class="share-item-btn" id="modalShareBtn" onclick="shareItem('${safeId}')" aria-label="Share this item">
+        <button type="button" class="share-item-btn" id="modalShareBtn" data-share-item="${safeId}" aria-label="Share this item">
             <i class="fa-solid fa-share-nodes"></i> <span>Share</span>
         </button>
     </div>
@@ -309,7 +310,7 @@ function openItemModal(itemId) {
         } else {
             actionContainer.innerHTML = `
     <div class="modal-action-row">
-        <button type="button" class="share-item-btn share-full-width" id="modalShareBtn" onclick="shareItem('${safeId}')" aria-label="Share this item">
+        <button type="button" class="share-item-btn share-full-width" id="modalShareBtn" data-share-item="${safeId}" aria-label="Share this item">
             <i class="fa-solid fa-share-nodes"></i> <span>Share This Item</span>
         </button>
     </div>
@@ -750,14 +751,64 @@ if (sortBtn) {
     });
 }
 
-// 8. Sanitizer Helper
+// 8. Sanitizer & Safe URL Helpers
 function escapeHtml(str) {
     const div = document.createElement('div');
-    div.textContent = str || '';
-    return div.innerHTML;
+    div.textContent = str == null ? '' : String(str);
+    return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-document.addEventListener('DOMContentLoaded', fetchItems);
+function safeImageSrc(rawSrc) {
+    const fallback = 'https://placehold.co/400x300?text=No+Image';
+    if (!rawSrc || typeof rawSrc !== 'string') return fallback;
+    const trimmed = rawSrc.trim();
+    if (
+        /^https?:\/\//i.test(trimmed) ||
+        (trimmed.startsWith('/') && !trimmed.startsWith('//')) ||
+        /^data:image\/(png|jpe?g|webp);base64,/i.test(trimmed)
+    ) {
+        return trimmed;
+    }
+    if (
+        trimmed.startsWith('data:image/svg+xml;charset=UTF-8,') &&
+        (trimmed.includes('IMAGE%20HIDDEN') || trimmed.includes('LO%24TKART%20Campus%20Listing')) &&
+        !/script|onload|onerror/i.test(trimmed)
+    ) {
+        return trimmed;
+    }
+    return fallback;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const itemsContainer = document.getElementById('itemsContainer');
+    if (itemsContainer) {
+        itemsContainer.addEventListener('click', (event) => {
+            const card = event.target.closest('.item-card[data-item-id]');
+            if (!card) return;
+            const id = card.getAttribute('data-item-id');
+            if (id) openItemModal(id);
+        });
+    }
+
+    const actionContainer = document.getElementById('modalActionContainer');
+    if (actionContainer) {
+        actionContainer.addEventListener('click', (event) => {
+            const claimBtn = event.target.closest('[data-claim-item]');
+            if (claimBtn) {
+                const id = claimBtn.getAttribute('data-claim-item');
+                if (id) openClaimModal(id);
+                return;
+            }
+            const shareBtn = event.target.closest('[data-share-item]');
+            if (shareBtn) {
+                const id = shareBtn.getAttribute('data-share-item');
+                if (id) shareItem(id);
+            }
+        });
+    }
+
+    fetchItems();
+});
 
 document.addEventListener('DOMContentLoaded', function () {
     const backHomeBtn = document.getElementById('backHomeBtn');

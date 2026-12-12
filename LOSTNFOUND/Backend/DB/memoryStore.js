@@ -293,9 +293,10 @@ function createMemoryStore({ seed = true } = {}) {
                 if (conflict && String(conflict._id) !== String(user._id)) {
                     const err = new Error('This email is already in use.');
                     err.code = 11000;
+                    err.duplicateField = 'email';
                     throw err;
                 }
-                user.email = fields.email.trim();
+                user.email = fields.email.trim().toLowerCase();
             }
             if (fields.mobile || fields.phone) {
                 const val = (fields.mobile || fields.phone).trim();
@@ -305,6 +306,13 @@ function createMemoryStore({ seed = true } = {}) {
             if (fields.name) user.name = fields.name.trim();
             if (fields.rollno || fields.rollNo) {
                 const val = (fields.rollno || fields.rollNo).trim();
+                const rollConflict = this.findUserByRollNo(val);
+                if (rollConflict && String(rollConflict._id) !== String(user._id)) {
+                    const err = new Error('This roll number is already registered.');
+                    err.code = 11000;
+                    err.duplicateField = 'rollNo';
+                    throw err;
+                }
                 user.rollno = val;
                 user.rollNo = val;
             }
@@ -441,9 +449,15 @@ function createMemoryStore({ seed = true } = {}) {
         },
 
         deleteItem(id) {
-            const idx = items.findIndex((i) => String(i._id) === String(id));
+            const targetId = String(id);
+            const idx = items.findIndex((i) => String(i._id) === targetId);
             if (idx === -1) return false;
             items.splice(idx, 1);
+            for (let i = matchAlerts.length - 1; i >= 0; i -= 1) {
+                if (String(matchAlerts[i].sourceItemId) === targetId || String(matchAlerts[i].matchedItemId) === targetId) {
+                    matchAlerts.splice(i, 1);
+                }
+            }
             return true;
         },
 
@@ -603,6 +617,27 @@ function createMemoryStore({ seed = true } = {}) {
             if (!id) return null;
             const found = claims.find((c) => String(c._id) === String(id));
             return found ? { ...found } : null;
+        },
+
+        findPendingClaimByUserAndItem(itemId, claimantId) {
+            if (!itemId || !claimantId) return null;
+            const found = claims.find(
+                (c) =>
+                    String(c.itemId) === String(itemId) &&
+                    String(c.claimantId) === String(claimantId) &&
+                    c.status === 'pending'
+            );
+            return found ? { ...found } : null;
+        },
+
+        hasVerifiedClaimForItem(itemId, excludeClaimId = null) {
+            if (!itemId) return false;
+            return claims.some(
+                (c) =>
+                    String(c.itemId) === String(itemId) &&
+                    c.status === 'verified' &&
+                    (!excludeClaimId || String(c._id) !== String(excludeClaimId))
+            );
         },
 
         decideClaim(claimId, { status, adminNotes }) {

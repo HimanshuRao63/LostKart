@@ -27,12 +27,13 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
     │   │   ├── handover.js                       # Mongoose Handover schema (verified claim chat, contact opt-in & 6-digit PIN)
     │   │   └── matchAlert.js                     # Mongoose MatchAlert schema (deduplicated automatic Lost <-> Found match alerts)
     │   ├── middleware/
-    │   │   ├── token.js                          # Bearer JWT verification middleware attaching req.user
+    │   │   ├── token.js                          # Async Bearer JWT + live user existence/block/role verification middleware
     │   │   ├── verifyAdmin.js                    # Admin role & active (non-blocked) account guard middleware
+    │   │   ├── rateLimit.js                      # Dependency-free sliding-window rate limiter for auth & reset routes
     │   │   └── upload.js                         # Standalone Multer/Cloudinary upload middleware (unused; duplicated in itemRoutes)
     │   ├── Routes/
-    │   │   ├── authRoutes.js                     # /api/auth router (register, login, password reset, me)
-    │   │   ├── itemRoutes.js                     # /api/items router + Multer/Cloudinary/memory storage setup
+    │   │   ├── authRoutes.js                     # /api/auth router (rate-limited register, login, password reset, me)
+    │   │   ├── itemRoutes.js                     # /api/items router + Multer/Cloudinary/memory storage with strict MIME fileFilter
     │   │   ├── adminRoutes.js                    # /api/admin router (all routes guarded by verifyToken + verifyAdmin)
     │   │   ├── handoverRoutes.js                 # /api/handovers router (JWT-protected private chat, contact unlock & PIN)
     │   │   ├── matchRoutes.js                    # /api/matches router (JWT-protected automatic Lost <-> Found match alerts & dismiss)
@@ -59,7 +60,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
     │       ├── featureLogic.js                   # Pure pull-to-refresh math, inventory search/sort & rejection reason helpers
     │       ├── featureLogic.test.js              # node:test suite for featureLogic
     │       ├── handoverEmail.js                  # Resend REST email dispatcher for verified handovers & match alerts with graceful fallback
-    │       └── handoverHub.js                    # Authenticated dual WebSocket (/ws/handovers) + SSE (/api/handovers/stream) hub for live handover & match sync
+    │       └── handoverHub.js                    # Authenticated dual WebSocket (/ws/handovers, maxPayload 16KB, block check, disconnectUser) + SSE hub
     └── Frontend/
         ├── vercel.json                           # Vercel root redirect & /api/* proxy rewrite to Render backend
         ├── manifest.webmanifest                  # Compliant PWA Web App Manifest (192/512/maskable icons, standalone mode, campus shortcuts)
@@ -212,7 +213,7 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 - `server.js` -> `models/user.js` (profile queries/updates)
 - `server.js` -> `Routes/authRoutes.js`, `Routes/itemRoutes.js`, `Routes/adminRoutes.js`, `Routes/handoverRoutes.js` (API router mounting)
 - `server.js` -> `utils/handoverHub.js` (attach `/ws/handovers` WebSocket server to HTTP server)
-- `Routes/authRoutes.js` -> `middleware/token.js` (guard `/me`)
+- `Routes/authRoutes.js` -> `middleware/token.js` (guard `/me`), `middleware/rateLimit.js` (brute-force throttling)
 - `Routes/authRoutes.js` -> `controllers/authcontroller.js` (auth handlers)
 - `Routes/itemRoutes.js` -> `DB/cloudinary.js` (Cloudinary upload storage)
 - `Routes/itemRoutes.js` -> `DB/memoryStore.js` (`my-reports` offline fallback)
@@ -224,9 +225,9 @@ High-density architectural map of the LostKart Lost & Found platform (`Express 5
 - `controllers/authcontroller.js` -> `models/user.js`, `DB/memoryStore.js` (user persistence)
 - `controllers/authcontroller.js` -> `utils/passwordReset.js` (password validation, JWT secret, OTP hash/verify)
 - `controllers/itemcontroller.js` -> `models/item.js`, `models/user.js`, `models/claim.js`, `DB/memoryStore.js` (item/claim persistence & upload URL resolution)
-- `controllers/admincontroller.js` -> `models/item.js`, `models/user.js`, `models/claim.js`, `models/handover.js`, `controllers/handovercontroller.js`, `DB/memoryStore.js` (admin CRUD, moderation & handover provisioning)
-- `controllers/handovercontroller.js` -> `models/handover.js`, `models/item.js`, `models/user.js`, `DB/memoryStore.js`, `utils/handoverLogic.js`, `utils/handoverEmail.js`, `utils/handoverHub.js` (chat, contact unlock, PIN verify & notifications)
-- `middleware/token.js` -> `utils/passwordReset.js` (`getJwtSecret` for JWT verify)
+- `controllers/admincontroller.js` -> `models/item.js`, `models/user.js`, `models/claim.js`, `models/handover.js`, `models/matchAlert.js`, `controllers/handovercontroller.js`, `utils/handoverHub.js`, `DB/memoryStore.js` (admin CRUD, moderation, disconnectUser & handover provisioning)
+- `controllers/handovercontroller.js` -> `models/handover.js`, `models/item.js`, `models/user.js`, `controllers/itemcontroller.js`, `DB/memoryStore.js`, `utils/handoverLogic.js`, `utils/handoverEmail.js`, `utils/handoverHub.js` (chat, contact unlock, PIN verify & cache invalidation)
+- `middleware/token.js` -> `models/user.js`, `DB/memoryStore.js`, `utils/passwordReset.js` (JWT verify + live account/block check)
 - `middleware/verifyAdmin.js` -> `models/user.js`, `DB/memoryStore.js` (verify admin role & block status)
 - `middleware/upload.js` -> `DB/cloudinary.js` (standalone multer config; currently unused)
 

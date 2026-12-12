@@ -24,25 +24,56 @@ function optimizeCloudinaryImageUrl(url) {
     return trimmed.replace('/image/upload/', '/image/upload/f_auto,q_auto:good,w_720,c_limit/');
 }
 
+const ALLOWED_CATEGORIES = new Set(['stationary', 'electronics', 'documents', 'accessories', 'other']);
+
+function normalizeOptionalString(val, maxLen) {
+    if (val === undefined || val === null) return '';
+    if (typeof val !== 'string') return null;
+    return val.trim().slice(0, maxLen);
+}
+
 const reportFoundItem = async (req, res) => {
     try {
-        const { itemName, location, category, description, secretIdentifier } = req.body;
+        const { itemName, location, category, description, secretIdentifier } = req.body || {};
+        const cleanLocation = normalizeOptionalString(location, 160);
+        const cleanItemName = normalizeOptionalString(itemName, 120);
+        const cleanDesc = normalizeOptionalString(description, 1500);
+        const cleanSecret = normalizeOptionalString(secretIdentifier, 300);
+        const rawCategory = category === undefined || category === null || category === ''
+            ? 'other'
+            : (typeof category === 'string' ? category.trim().toLowerCase() : null);
+
+        if (
+            cleanLocation === null ||
+            cleanItemName === null ||
+            cleanDesc === null ||
+            cleanSecret === null ||
+            rawCategory === null
+        ) {
+            return res.status(400).json({ message: 'Invalid field format in found item report.' });
+        }
+
+        if (!cleanLocation) {
+            return res.status(400).json({ message: 'Location where the item was found is required.' });
+        }
+
+        if (!ALLOWED_CATEGORIES.has(rawCategory)) {
+            return res.status(400).json({ message: 'Invalid item category.' });
+        }
+
         const imagePath = resolveUploadedFileUrl(req.file);
-        const cleanItemName = String(itemName || '').trim().slice(0, 120);
-        const fallbackName = category
-            ? (String(category).toLowerCase() === 'stationary'
-                ? 'Stationery'
-                : String(category).charAt(0).toUpperCase() + String(category).slice(1))
-            : 'Found Item';
+        const fallbackName = rawCategory === 'stationary'
+            ? 'Stationery'
+            : rawCategory.charAt(0).toUpperCase() + rawCategory.slice(1);
 
         const itemPayload = {
             status: 'found',
             itemName: cleanItemName || fallbackName,
-            location,
-            category: category || 'other',
-            description: description || '',
+            location: cleanLocation,
+            category: rawCategory,
+            description: cleanDesc,
             imagePath,
-            secretIdentifier,
+            secretIdentifier: cleanSecret,
             reportedBy: req.user ? req.user.id : null,
             verificationStatus: 'pending',
             isVisible: false
@@ -71,19 +102,51 @@ const reportFoundItem = async (req, res) => {
 
 const reportLostItem = async (req, res) => {
     try {
-        const { itemName, colour, location, time, date, description, secretIdentifier, category } = req.body;
+        const { itemName, colour, location, time, date, description, secretIdentifier, category } = req.body || {};
+        const cleanLocation = normalizeOptionalString(location, 160);
+        const cleanItemName = normalizeOptionalString(itemName, 120);
+        const cleanColour = normalizeOptionalString(colour, 60);
+        const cleanTime = normalizeOptionalString(time, 40);
+        const cleanDate = normalizeOptionalString(date, 40);
+        const cleanDesc = normalizeOptionalString(description, 1500);
+        const cleanSecret = normalizeOptionalString(secretIdentifier, 300);
+        const rawCategory = category === undefined || category === null || category === ''
+            ? 'other'
+            : (typeof category === 'string' ? category.trim().toLowerCase() : null);
+
+        if (
+            cleanLocation === null ||
+            cleanItemName === null ||
+            cleanColour === null ||
+            cleanTime === null ||
+            cleanDate === null ||
+            cleanDesc === null ||
+            cleanSecret === null ||
+            rawCategory === null
+        ) {
+            return res.status(400).json({ message: 'Invalid field format in lost item report.' });
+        }
+
+        if (!cleanLocation) {
+            return res.status(400).json({ message: 'Location where the item was lost is required.' });
+        }
+
+        if (!ALLOWED_CATEGORIES.has(rawCategory)) {
+            return res.status(400).json({ message: 'Invalid item category.' });
+        }
+
         const imagePath = resolveUploadedFileUrl(req.file);
 
         const itemPayload = {
             status: 'lost',
-            itemName: itemName || 'Lost Item',
-            colour,
-            location,
-            time,
-            date,
-            category: category || 'other',
-            description: description || '',
-            secretIdentifier,
+            itemName: cleanItemName || 'Lost Item',
+            colour: cleanColour || undefined,
+            location: cleanLocation,
+            time: cleanTime || undefined,
+            date: cleanDate || undefined,
+            category: rawCategory,
+            description: cleanDesc,
+            secretIdentifier: cleanSecret,
             imagePath,
             reportedBy: req.user ? req.user.id : null,
             verificationStatus: 'pending',
@@ -167,11 +230,28 @@ const getItems = async (req, res) => {
 
 const claimItem = async (req, res) => {
     try {
-        const { brand, uniqueMarks, distinctiveFeature, contentInside, additionalInfo } = req.body;
+        const { brand, uniqueMarks, distinctiveFeature, contentInside, additionalInfo } = req.body || {};
         const proofImageUrl = resolveUploadedFileUrl(req.file) || '';
         const itemId = String(req.params.id || '').trim();
+        const claimantId = String(req.user.id || '').trim();
 
-        if (!uniqueMarks || !distinctiveFeature) {
+        const cleanBrand = normalizeOptionalString(brand, 120);
+        const cleanMarks = normalizeOptionalString(uniqueMarks, 600);
+        const cleanFeature = normalizeOptionalString(distinctiveFeature, 600);
+        const cleanContents = normalizeOptionalString(contentInside, 600);
+        const cleanAdditional = normalizeOptionalString(additionalInfo, 800);
+
+        if (
+            cleanBrand === null ||
+            cleanMarks === null ||
+            cleanFeature === null ||
+            cleanContents === null ||
+            cleanAdditional === null
+        ) {
+            return res.status(400).json({ message: 'Invalid field format in claim submission.' });
+        }
+
+        if (!cleanMarks || !cleanFeature) {
             return res.status(400).json({
                 message: 'Please provide both unique marks and distinctive features.'
             });
@@ -179,20 +259,43 @@ const claimItem = async (req, res) => {
 
         const claimPayload = {
             itemId,
-            claimantId: req.user.id,
-            brand: brand || '',
-            uniqueMarks,
-            distinctiveFeature,
-            contentInside: contentInside || '',
-            additionalInfo: additionalInfo || '',
+            claimantId,
+            brand: cleanBrand,
+            uniqueMarks: cleanMarks,
+            distinctiveFeature: cleanFeature,
+            contentInside: cleanContents,
+            additionalInfo: cleanAdditional,
             proofImageUrl,
             status: 'pending'
         };
 
+        const validateClaimTarget = (targetItem) => {
+            if (!targetItem) {
+                return { status: 404, message: 'Item not found.' };
+            }
+            if (targetItem.status !== 'found') {
+                return { status: 400, message: 'Only approved Found items can be claimed.' };
+            }
+            if (targetItem.verificationStatus !== 'approved' || targetItem.isVisible === false) {
+                return { status: 400, message: 'This item is no longer available for claiming.' };
+            }
+            if (targetItem.reportedBy && String(targetItem.reportedBy) === claimantId) {
+                return { status: 400, message: 'You cannot submit a claim for an item you reported.' };
+            }
+            return null;
+        };
+
         if (!isDbConnected()) {
             const targetItem = memoryStore.findItemById(itemId);
-            if (!targetItem) {
-                return res.status(404).json({ message: 'Item not found.' });
+            const targetErr = validateClaimTarget(targetItem);
+            if (targetErr) {
+                return res.status(targetErr.status).json({ message: targetErr.message });
+            }
+            const existingPending = memoryStore.findPendingClaimByUserAndItem(itemId, claimantId);
+            if (existingPending) {
+                return res.status(409).json({
+                    message: 'You already have a pending claim under review for this item.'
+                });
             }
             const newClaim = memoryStore.createClaim(claimPayload);
             return res.status(201).json({
@@ -206,9 +309,23 @@ const claimItem = async (req, res) => {
             return res.status(400).json({ message: 'Invalid item ID.' });
         }
 
-        const targetItem = await Item.findById(itemId).select('_id verificationStatus').lean();
-        if (!targetItem) {
-            return res.status(404).json({ message: 'Item not found.' });
+        const targetItem = await Item.findById(itemId)
+            .select('_id status verificationStatus isVisible reportedBy')
+            .lean();
+        const targetErr = validateClaimTarget(targetItem);
+        if (targetErr) {
+            return res.status(targetErr.status).json({ message: targetErr.message });
+        }
+
+        const existingPending = await Claim.findOne({
+            itemId,
+            claimantId,
+            status: 'pending'
+        }).select('_id').lean();
+        if (existingPending) {
+            return res.status(409).json({
+                message: 'You already have a pending claim under review for this item.'
+            });
         }
 
         const newClaim = new Claim(claimPayload);
@@ -220,7 +337,7 @@ const claimItem = async (req, res) => {
         });
     } catch (error) {
         console.error('Claim submission error:', error);
-        res.status(500).json({ error: 'Failed to submit claim verification request.' });
+        res.status(500).json({ message: 'Failed to submit claim verification request.' });
     }
 };
 

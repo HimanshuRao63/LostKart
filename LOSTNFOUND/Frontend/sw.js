@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lostkart-shell-v3';
+const CACHE_NAME = 'lostkart-shell-v5';
 const CORE_SHELL_ASSETS = [
     '/manifest.webmanifest',
     '/Images/logo.jpg',

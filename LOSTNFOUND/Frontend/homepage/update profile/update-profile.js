@@ -167,11 +167,8 @@ document.addEventListener("DOMContentLoaded", function () {
             populateFields(localUser);
         }
 
-        // Fetch fresh data from backend if token or user ID/email exists
-        const userId = localUser && (localUser._id || localUser.id || localUser.userId);
-        const userEmail = localUser && localUser.email;
-
-        if (!token && !userId && !userEmail) {
+        // Fetch fresh data from backend using authenticated Bearer token only
+        if (!token) {
             if (!localUser) {
                 takeSnapshot();
                 showMessage("No saved profile found. Please register or sign in first.", "info");
@@ -180,14 +177,12 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         try {
-            const queryParams = new URLSearchParams();
-            if (userId) queryParams.set("userId", userId);
-            if (userEmail) queryParams.set("email", userEmail);
+            const headers = {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${token}`
+            };
 
-            const headers = { "Content-Type": "application/json" };
-            if (token) headers["Authorization"] = `Bearer ${token}`;
-
-            const response = await fetch(`${API_URL}?${queryParams.toString()}`, {
+            const response = await fetch(API_URL, {
                 method: "GET",
                 headers: headers
             });
@@ -260,15 +255,12 @@ document.addEventListener("DOMContentLoaded", function () {
         const token = getAuthToken();
 
         const payload = {
-            userId: localUser._id || localUser.id || localUser.userId || null,
-            originalEmail: originalValues.email || localUser.email || email,
             name: name || localUser.name || "",
             email: email,
             mobile: mobile,
             phone: mobile,
             rollno: rollno || localUser.rollno || localUser.rollNo || "",
-            rollNo: rollno || localUser.rollno || localUser.rollNo || "",
-            // course: course || localUser.course || ""
+            rollNo: rollno || localUser.rollno || localUser.rollNo || ""
         };
 
         saveBtn.disabled = true;

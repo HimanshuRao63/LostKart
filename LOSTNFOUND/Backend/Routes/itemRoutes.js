@@ -72,14 +72,38 @@ if (hasCloudinaryConfig) {
     claimProofStorage = multer.memoryStorage();
 }
 
-const uploadItem = multer({ 
+const ALLOWED_ITEM_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const ALLOWED_PROOF_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf']);
+
+function createFileFilter(allowedMimes, errorMessage) {
+    return (req, file, cb) => {
+        const mime = String((file && file.mimetype) || '').toLowerCase().trim();
+        if (allowedMimes.has(mime)) {
+            return cb(null, true);
+        }
+        const err = new Error(errorMessage);
+        err.status = 400;
+        err.statusCode = 400;
+        return cb(err);
+    };
+}
+
+const uploadItem = multer({
     storage: dynamicStorage,
-    limits: { fileSize: 5 * 1024 * 1024 }
+    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: createFileFilter(
+        ALLOWED_ITEM_MIMES,
+        'Only JPG, PNG, and WebP photos are allowed.'
+    )
 });
 
 const uploadClaimProof = multer({
     storage: claimProofStorage,
-    limits: { fileSize: 5 * 1024 * 1024 }
+    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: createFileFilter(
+        ALLOWED_PROOF_MIMES,
+        'Only JPG, PNG, WebP images or PDF files are allowed as ownership proof.'
+    )
 });
 
 // ==========================================
