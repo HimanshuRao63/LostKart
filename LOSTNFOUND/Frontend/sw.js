@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lostkart-shell-v6';
+const CACHE_NAME = 'lostkart-shell-v7';
 const CORE_SHELL_ASSETS = [
     '/manifest.webmanifest',
     '/favicon.ico',
@@ -103,8 +103,32 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // Static assets (CSS, JS, images, icons, manifest): Stale-while-revalidate
-    if (/\.(?:css|js|png|jpg|jpeg|webp|svg|ico|woff2?|webmanifest)$/i.test(url.pathname)) {
+    // CSS & JS: Network-first with MIME check so fresh stylesheets/scripts always win and HTML error pages never poison the cache
+    if (/\.(?:css|js)$/i.test(url.pathname)) {
+        const isCss = /\.css$/i.test(url.pathname);
+        event.respondWith(
+            fetch(req)
+                .then((response) => {
+                    const ct = (response.headers.get('content-type') || '').toLowerCase();
+                    const validMime = isCss ? ct.includes('text/css') : ct.includes('javascript');
+                    if (response && response.ok && response.type === 'basic' && validMime) {
+                        const copy = response.clone();
+                        caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+                    }
+                    return response;
+                })
+                .catch(async () => {
+                    const cached =
+                        (await caches.match(req)) ||
+                        (await caches.match(req, { ignoreSearch: true }));
+                    return cached || Response.error();
+                })
+        );
+        return;
+    }
+
+    // Images, icons, fonts & manifest: Stale-while-revalidate with safe fallback
+    if (/\.(?:png|jpg|jpeg|webp|svg|ico|woff2?|webmanifest)$/i.test(url.pathname)) {
         event.respondWith(
             caches.match(req).then((cached) => {
                 const networkFetch = fetch(req)
@@ -115,7 +139,7 @@ self.addEventListener('fetch', (event) => {
                         }
                         return response;
                     })
-                    .catch(() => cached);
+                    .catch(() => cached || Response.error());
                 return cached || networkFetch;
             })
         );

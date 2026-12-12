@@ -43,6 +43,7 @@ const COMPRESSIBLE_TYPES = /^(text\/|application\/(javascript|json|xml|xhtml\+xm
 app.use((req, res, next) => {
     if (
         req.method === "HEAD" ||
+        req.headers["range"] ||
         req.path === "/api/handovers/stream" ||
         String(req.headers["accept"] || "").toLowerCase().includes("text/event-stream")
     ) {
@@ -65,9 +66,11 @@ app.use((req, res, next) => {
         const contentType = String(res.getHeader("Content-Type") || "");
         const alreadyEncoded = res.getHeader("Content-Encoding");
         if (
+            res.headersSent ||
+            res.statusCode < 200 ||
+            res.statusCode >= 300 ||
             res.statusCode === 204 ||
             res.statusCode === 206 ||
-            res.statusCode === 304 ||
             alreadyEncoded ||
             /^text\/event-stream/i.test(contentType) ||
             (contentType && !COMPRESSIBLE_TYPES.test(contentType))
@@ -83,7 +86,7 @@ app.use((req, res, next) => {
             return originalWrite(chunk, encoding, cb);
         }
         if (chunk) {
-            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding || "utf8");
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, typeof encoding === "string" ? encoding : "utf8");
             chunks.push(buf);
             totalBytes += buf.length;
         }
@@ -93,6 +96,7 @@ app.use((req, res, next) => {
     };
 
     res.end = function (chunk, encoding, cb) {
+        const doneCb = typeof chunk === "function" ? chunk : typeof encoding === "function" ? encoding : cb;
         if (shouldPassthrough()) {
             return originalEnd(chunk, encoding, cb);
         }
@@ -107,18 +111,20 @@ app.use((req, res, next) => {
         chunks = [];
 
         if (totalBytes < 512 || !COMPRESSIBLE_TYPES.test(contentType)) {
-            return body.length > 0 ? originalEnd(body) : originalEnd();
+            return body.length > 0 ? originalEnd(body, doneCb) : originalEnd(doneCb);
         }
 
         const encodingName = useBrotli ? "br" : useGzip ? "gzip" : "deflate";
         const onCompressed = (err, compressed) => {
+            if (res.headersSent) return;
             if (err || !compressed || compressed.length >= body.length) {
-                return originalEnd(body);
+                return originalEnd(body, doneCb);
             }
+            res.removeHeader("Accept-Ranges");
             res.setHeader("Content-Encoding", encodingName);
-            res.setHeader("Vary", "Accept-Encoding");
+            res.vary("Accept-Encoding");
             res.setHeader("Content-Length", compressed.length);
-            return originalEnd(compressed);
+            return originalEnd(compressed, doneCb);
         };
 
         if (useBrotli) {
