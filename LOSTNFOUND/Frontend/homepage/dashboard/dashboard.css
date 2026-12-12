@@ -382,7 +382,7 @@ tr:hover {
 }
 
 .page-heading-copy {
-    flex: 1 1 280px;
+    flex: 1 1 auto;
     min-width: 0;
 }
 
@@ -2194,7 +2194,12 @@ tr:hover {
     .page-heading-top {
         flex-direction: column;
         align-items: stretch;
-        gap: 12px;
+        gap: 14px;
+    }
+
+    .page-heading-copy {
+        flex: 0 0 auto;
+        width: 100%;
     }
 
     .dashboard-quick-tools {

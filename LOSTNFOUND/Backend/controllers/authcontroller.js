@@ -18,54 +18,88 @@ const {
 
 exports.registerUser = async (req, res) => {
     try {
-        const { name, rollNo, phone, email, password, course } = req.body;
+        const { name, rollNo, phone, email, password, course } = req.body || {};
 
-        // ---------- REQUIRED FIELD CHECK ----------
-        if (!name || !rollNo || !phone || !email || !password) {
+        // ---------- STRICT STRING & REQUIRED FIELD CHECK (NoSQL injection guard) ----------
+        if (
+            !isSafeString(name) ||
+            !isSafeString(rollNo) ||
+            !isSafeString(phone) ||
+            !isSafeString(email) ||
+            !isSafeString(password)
+        ) {
             return res.status(400).json({
                 message: "Name, roll number, phone, email and password are required."
             });
         }
+        if (course !== undefined && course !== null && typeof course !== 'string') {
+            return res.status(400).json({ message: "Invalid course format." });
+        }
+
+        const cleanName = name.trim().slice(0, 120);
+        const cleanRollNo = rollNo.trim().slice(0, 40);
+        const cleanPhone = phone.trim();
+        const cleanEmail = email.trim().toLowerCase();
+        const cleanCourse = typeof course === 'string' ? course.trim().slice(0, 100) : '';
+
+        if (cleanEmail.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+            return res.status(400).json({ message: "Please provide a valid email address." });
+        }
+
+        if (!/^\d{10}$/.test(cleanPhone)) {
+            return res.status(400).json({ message: "Phone number must be exactly 10 digits." });
+        }
 
         // ---------- PASSWORD STRENGTH CHECK (before hashing!) ----------
-        if (typeof password !== "string" || !PASSWORD_REGEX.test(password)) {
+        if (!PASSWORD_REGEX.test(password)) {
             return res.status(400).json({
                 message:
                     "Password must be 8–64 characters and contain at least one uppercase letter, one lowercase letter, one number, and one special character (no spaces)."
             });
         }
 
-        // ---------- DUPLICATE EMAIL CHECK & SAVE ----------
+        // ---------- DUPLICATE EMAIL / ROLL CHECK & SAVE ----------
         const hashedPassword = await bcrypt.hash(password, 10);
 
         if (!isDbConnected()) {
-            const existingUser = memoryStore.findUserByEmail(email);
+            const existingUser = memoryStore.findUserByEmail(cleanEmail);
             if (existingUser) {
                 return res.status(400).json({ message: "User already exists" });
             }
+            const existingRoll = memoryStore.findUserByRollNo(cleanRollNo);
+            if (existingRoll) {
+                return res.status(400).json({ message: "This email or roll number is already registered." });
+            }
             memoryStore.createUser({
-                name,
-                rollNo,
-                phone,
-                email,
+                name: cleanName,
+                rollNo: cleanRollNo,
+                phone: cleanPhone,
+                email: cleanEmail,
                 password: hashedPassword,
-                course: (course || '').trim()
+                course: cleanCourse
             });
             return res.status(201).json({ message: "User registered successfully" });
         }
 
-        const existingUser = await User.findOne({ email });
+        const existingUser = await User.findOne({
+            $or: [
+                { email: { $regex: new RegExp(`^${escapeRegex(cleanEmail)}$`, 'i') } },
+                { rollNo: { $regex: new RegExp(`^${escapeRegex(cleanRollNo)}$`, 'i') } }
+            ]
+        }).select('_id email rollNo').lean();
         if (existingUser) {
-            return res.status(400).json({ message: "User already exists" });
+            return res.status(400).json({
+                message: "This email or roll number is already registered."
+            });
         }
 
         const user = new User({
-            name,
-            rollNo,
-            phone,
-            email,
+            name: cleanName,
+            rollNo: cleanRollNo,
+            phone: cleanPhone,
+            email: cleanEmail,
             password: hashedPassword,
-            course: (course || '').trim()
+            course: cleanCourse
         });
 
         await user.save();
@@ -146,15 +180,18 @@ exports.loginUser = async (req, res) => {
         });
 
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        console.error("LOGIN ERROR:", error);
+        res.status(500).json({ message: "Login failed. Please try again." });
     }
 };
 
-// ---------- GET ME (unchanged) ----------
+// ---------- GET ME ----------
 exports.getMe = async (req, res) => {
     try {
         const user = isDbConnected()
-            ? await User.findById(req.user.id).select('-password')
+            ? await User.findById(req.user.id)
+                  .select('-password -resetCodeHash -resetCodeExpires -resetCodeAttempts')
+                  .lean()
             : memoryStore.getSafeUserById(req.user.id);
 
         if (!user) {
@@ -163,7 +200,8 @@ exports.getMe = async (req, res) => {
 
         res.status(200).json(user);
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        console.error("GET ME ERROR:", error);
+        res.status(500).json({ message: "Unable to load account details." });
     }
 };
 
@@ -295,6 +333,12 @@ exports.resetPassword = async (req, res) => {
         if (!user) {
             return res.status(400).json({
                 message: "Invalid reset request. Please request a new code."
+            });
+        }
+
+        if (user.isBlocked) {
+            return res.status(403).json({
+                message: `Account is blocked. Reason: ${user.blockReason || 'Terms violation'}`
             });
         }
 

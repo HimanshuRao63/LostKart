@@ -165,11 +165,7 @@ document.addEventListener('DOMContentLoaded', () => {
             loginBtn.disabled = true;
 
             try {
-                const API_BASE =
-                    window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-                        ? ''
-                        : 'https://lostkart.onrender.com';
-                const loginUrl = `${API_BASE}/api/auth/login`;
+                const loginUrl = '/api/auth/login';
 
                 const net = window.LostKartNet;
                 const fetcher = net

@@ -3,16 +3,37 @@ const Item = require('../models/item');
 const User = require('../models/user');
 const Claim = require('../models/claim');
 const Handover = require('../models/handover');
+const MatchAlert = require('../models/matchAlert');
 const { memoryStore, isDbConnected } = require('../DB/memoryStore');
 const { provisionHandoverForVerifiedClaim } = require('./handovercontroller');
 const { invalidatePublicItemsCache } = require('./itemcontroller');
 const { generateMatchesForApprovedItem } = require('./matchcontroller');
+const { disconnectUser } = require('../utils/handoverHub');
 
 const ALLOWED_ITEM_STATUSES = new Set(['pending', 'approved', 'rejected', 'claimed', 'returned']);
 const ALLOWED_CLAIM_DECISIONS = new Set(['verified', 'rejected']);
 
 function isValidDbId(id) {
     return !isDbConnected() || mongoose.Types.ObjectId.isValid(String(id || ''));
+}
+
+function getSafePortalUrl(req) {
+    if (process.env.APP_URL) {
+        try {
+            const parsed = new URL(process.env.APP_URL);
+            if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+                return parsed.origin;
+            }
+        } catch (_) {
+            // fall through
+        }
+    }
+    const rawHost = String((req && req.get && req.get('host')) || '').trim();
+    if (/^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost)) {
+        const proto = req.protocol === 'https' ? 'https' : 'http';
+        return `${proto}://${rawHost}`;
+    }
+    return 'https://www.lostkart.in';
 }
 
 // 1. Get all pending items awaiting approval
@@ -34,7 +55,7 @@ exports.getPendingItems = async (req, res) => {
         res.status(200).json(items);
     } catch (err) {
         console.error("GET PENDING ERROR:", err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ message: 'Failed to load pending items.' });
     }
 };
 
@@ -50,7 +71,8 @@ exports.getAllAdminItems = async (req, res) => {
             .lean();
         res.status(200).json(items);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error("GET ALL ADMIN ITEMS ERROR:", err);
+        res.status(500).json({ message: 'Failed to load items.' });
     }
 };
 
@@ -72,6 +94,8 @@ exports.moderateItem = async (req, res) => {
         // Accurately parse boolean false OR string "false"
         const shouldShowImage = !(showImage === false || showImage === 'false');
 
+        const cleanReason = typeof rejectionReason === 'string' ? rejectionReason.trim().slice(0, 500) : '';
+
         const updatedItem = isDbConnected()
             ? await Item.findByIdAndUpdate(
                 req.params.id,
@@ -79,14 +103,14 @@ exports.moderateItem = async (req, res) => {
                     verificationStatus: status,
                     showImage: shouldShowImage,
                     isVisible: isVisible,
-                    rejectionReason: rejectionReason || ''
+                    rejectionReason: cleanReason
                 },
                 { new: true }
             )
             : memoryStore.moderateItem(req.params.id, {
                 status,
                 showImage: shouldShowImage,
-                rejectionReason
+                rejectionReason: cleanReason
             });
 
         if (!updatedItem) {
@@ -97,7 +121,7 @@ exports.moderateItem = async (req, res) => {
         console.log(`[ADMIN] Item "${updatedItem.itemName}" updated -> status: "${updatedItem.verificationStatus}" | showImage: ${updatedItem.showImage}`);
 
         if (status === 'approved') {
-            const portalUrl = `${req.protocol}://${req.get('host')}`;
+            const portalUrl = getSafePortalUrl(req);
             generateMatchesForApprovedItem({ approvedItem: updatedItem, portalUrl }).catch(() => {});
         }
 
@@ -107,7 +131,7 @@ exports.moderateItem = async (req, res) => {
         });
     } catch (err) {
         console.error("MODERATE ERROR:", err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ message: 'Failed to update item moderation status.' });
     }
 };
 
@@ -131,7 +155,8 @@ exports.toggleItemVisibility = async (req, res) => {
         invalidatePublicItemsCache();
         res.status(200).json(item);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error("TOGGLE VISIBILITY ERROR:", err);
+        res.status(500).json({ message: 'Failed to update item visibility.' });
     }
 };
 
@@ -142,14 +167,24 @@ exports.deleteItem = async (req, res) => {
             return res.status(400).json({ message: 'Invalid item ID.' });
         }
         if (!isDbConnected()) {
-            memoryStore.deleteItem(req.params.id);
+            const deleted = memoryStore.deleteItem(req.params.id);
+            if (!deleted) {
+                return res.status(404).json({ message: 'Item not found.' });
+            }
         } else {
-            await Item.findByIdAndDelete(req.params.id);
+            const deleted = await Item.findByIdAndDelete(req.params.id);
+            if (!deleted) {
+                return res.status(404).json({ message: 'Item not found.' });
+            }
+            await MatchAlert.deleteMany({
+                $or: [{ sourceItemId: deleted._id }, { matchedItemId: deleted._id }]
+            }).catch(() => {});
         }
         invalidatePublicItemsCache();
         res.status(200).json({ message: 'Item deleted permanently' });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error("DELETE ITEM ERROR:", err);
+        res.status(500).json({ message: 'Failed to delete item.' });
     }
 };
 
@@ -175,7 +210,7 @@ exports.getAllUsers = async (req, res) => {
         });
     } catch (err) {
         console.error("GET ALL USERS ERROR:", err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ message: 'Failed to load registered users.' });
     }
 };
 
@@ -250,6 +285,11 @@ exports.setUserBlockStatus = async (req, res) => {
             }
         }
 
+        // Immediately terminate active WebSocket/SSE streams for blocked users
+        if (shouldBlock && user && user._id) {
+            disconnectUser(user._id, 'Account restricted by Campus Admin');
+        }
+
         invalidatePublicItemsCache();
         const message = shouldBlock
             ? rejectedPendingCount > 0
@@ -263,7 +303,8 @@ exports.setUserBlockStatus = async (req, res) => {
             user
         });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error("SET USER BLOCK STATUS ERROR:", err);
+        res.status(500).json({ message: 'Failed to update user restriction status.' });
     }
 };
 
@@ -318,26 +359,48 @@ exports.getClaims = async (req, res) => {
         res.status(200).json(enriched);
     } catch (err) {
         console.error("GET CLAIMS ERROR:", err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ message: 'Failed to load ownership claims.' });
     }
 };
 
 exports.decideClaim = async (req, res) => {
     try {
-        const { status, adminNotes } = req.body; // 'verified' or 'rejected'
+        const { status, adminNotes } = req.body || {}; // 'verified' or 'rejected'
         if (!ALLOWED_CLAIM_DECISIONS.has(status)) {
             return res.status(400).json({ message: 'Invalid claim decision. Use verified or rejected.' });
         }
         if (!isValidDbId(req.params.claimId)) {
             return res.status(400).json({ message: 'Invalid claim ID.' });
         }
-        const portalUrl = `${req.protocol}://${req.get('host')}`;
+        const cleanNotes = typeof adminNotes === 'string' ? adminNotes.trim().slice(0, 500) : '';
+        const portalUrl = getSafePortalUrl(req);
 
         if (!isDbConnected()) {
-            const claim = memoryStore.decideClaim(req.params.claimId, { status, adminNotes });
-            if (!claim) {
+            const existingClaim = memoryStore.findClaimById(req.params.claimId);
+            if (!existingClaim) {
                 return res.status(404).json({ message: "Claim not found" });
             }
+            if (existingClaim.status === 'verified') {
+                return res.status(409).json({ message: 'This claim has already been verified.' });
+            }
+            if (status === 'verified') {
+                const linkedItem = memoryStore.findItemById(existingClaim.itemId);
+                if (
+                    linkedItem &&
+                    (linkedItem.verificationStatus === 'claimed' || linkedItem.verificationStatus === 'returned')
+                ) {
+                    return res.status(409).json({
+                        message: 'Another claim has already been verified for this item.'
+                    });
+                }
+                if (memoryStore.hasVerifiedClaimForItem(existingClaim.itemId, existingClaim._id)) {
+                    return res.status(409).json({
+                        message: 'Another claim has already been verified for this item.'
+                    });
+                }
+            }
+
+            const claim = memoryStore.decideClaim(req.params.claimId, { status, adminNotes: cleanNotes });
             invalidatePublicItemsCache();
 
             let handoverSummary = null;
@@ -363,16 +426,39 @@ exports.decideClaim = async (req, res) => {
             });
         }
 
+        const existingClaim = await Claim.findById(req.params.claimId).lean();
+        if (!existingClaim) {
+            return res.status(404).json({ message: "Claim not found" });
+        }
+        if (existingClaim.status === 'verified') {
+            return res.status(409).json({ message: 'This claim has already been verified.' });
+        }
+        if (status === 'verified') {
+            const [linkedItem, otherVerified] = await Promise.all([
+                Item.findById(existingClaim.itemId).select('verificationStatus').lean(),
+                Claim.findOne({
+                    itemId: existingClaim.itemId,
+                    status: 'verified',
+                    _id: { $ne: existingClaim._id }
+                }).select('_id').lean()
+            ]);
+            if (
+                otherVerified ||
+                (linkedItem &&
+                    (linkedItem.verificationStatus === 'claimed' || linkedItem.verificationStatus === 'returned'))
+            ) {
+                return res.status(409).json({
+                    message: 'Another claim has already been verified for this item.'
+                });
+            }
+        }
+
         const claim = await Claim.findByIdAndUpdate(
             req.params.claimId,
-            { status, adminNotes: adminNotes || '' },
+            { status, adminNotes: cleanNotes },
             { new: true }
         );
         invalidatePublicItemsCache();
-
-        if (!claim) {
-            return res.status(404).json({ message: "Claim not found" });
-        }
 
         let handoverSummary = null;
         let emailResult = { mode: 'in-app-only', sentCount: 0 };
@@ -402,6 +488,6 @@ exports.decideClaim = async (req, res) => {
         });
     } catch (err) {
         console.error("DECIDE CLAIM ERROR:", err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ message: 'Failed to process claim decision.' });
     }
 };

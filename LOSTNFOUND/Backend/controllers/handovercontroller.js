@@ -16,6 +16,7 @@ const {
 } = require('../utils/handoverLogic');
 const { sendHandoverVerifiedEmails } = require('../utils/handoverEmail');
 const { emitToUser, registerSseClient, removeSseClient } = require('../utils/handoverHub');
+const { invalidatePublicItemsCache } = require('./itemcontroller');
 
 function getAuthUserId(reqUser) {
     if (!reqUser) return '';
@@ -802,6 +803,8 @@ exports.verifyPin = async (req, res) => {
             });
             updatedHandover = handover;
         }
+
+        invalidatePublicItemsCache();
 
         const resolvedEntities = await resolveEntities(updatedHandover);
         await emitHandoverEventToParticipants(updatedHandover, 'handover:completed', null, resolvedEntities);

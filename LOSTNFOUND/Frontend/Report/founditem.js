@@ -34,11 +34,14 @@ document.addEventListener('DOMContentLoaded', () => {
     // ==========================================
     // 1. DUAL CAMERA & GALLERY PICKER + COMPRESSION
     // ==========================================
+    const ALLOWED_IMAGE_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+
     async function handleFileSelection(rawFile) {
         if (!rawFile) return;
-        if (!rawFile.type || !rawFile.type.startsWith('image/')) {
+        const mime = String(rawFile.type || '').toLowerCase();
+        if (!ALLOWED_IMAGE_TYPES.has(mime)) {
             if (typeof showToast === 'function') {
-                showToast('Please select a valid image file (JPG, PNG, or WebP).', 'error');
+                showToast('Please select a valid photo (JPG, PNG, or WebP).', 'error');
             }
             return;
         }

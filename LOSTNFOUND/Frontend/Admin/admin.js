@@ -71,10 +71,16 @@ function safeImageSrc(url) {
     if (!url || typeof url !== 'string') return NO_PHOTO_SVG;
     const trimmed = url.trim();
     if (
-        trimmed.startsWith('https://') ||
-        trimmed.startsWith('http://') ||
-        trimmed.startsWith('data:image/') ||
-        trimmed.startsWith('/')
+        /^https?:\/\//i.test(trimmed) ||
+        (trimmed.startsWith('/') && !trimmed.startsWith('//')) ||
+        /^data:image\/(png|jpe?g|webp);base64,/i.test(trimmed)
+    ) {
+        return trimmed;
+    }
+    if (
+        trimmed.startsWith('data:image/svg+xml;charset=UTF-8,') &&
+        (trimmed.includes('IMAGE%20HIDDEN') || trimmed.includes('LO%24TKART%20Campus%20Listing')) &&
+        !/script|onload|onerror/i.test(trimmed)
     ) {
         return trimmed;
     }

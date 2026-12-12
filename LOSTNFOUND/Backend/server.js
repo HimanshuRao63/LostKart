@@ -25,6 +25,15 @@ const { attachHandoverWebSocket } = require("./utils/handoverHub");
 
 const app = express();
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
+
+// Baseline HTTP security headers (iframe-compatible; omits X-Frame-Options)
+app.use((req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Permissions-Policy", "geolocation=(), microphone=()");
+    next();
+});
 
 // ==========================================
 // 0. LIGHTWEIGHT BROTLI / GZIP / DEFLATE COMPRESSION
@@ -132,14 +141,30 @@ app.use((req, res, next) => {
 // ==========================================
 // 1. MIDDLEWARE (CRITICAL FOR FILE UPLOADS)
 // ==========================================
-const allowedOrigins = [
+const envAllowedOrigins = String(process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+if (process.env.APP_URL) {
+    try {
+        envAllowedOrigins.push(new URL(process.env.APP_URL).origin);
+    } catch (_) {
+        // ignore invalid APP_URL
+    }
+}
+
+const allowedOrigins = new Set([
     'http://localhost:5500', 'http://127.0.0.1:5500',
     'http://localhost:3000', 'http://127.0.0.1:3000',
     'http://localhost:3002', 'http://127.0.0.1:3002',
     'http://localhost:5173', 'http://127.0.0.1:5173',
     'http://localhost:5000', 'https://lostkart.onrender.com',
-    'https://lostkart.in', 'https://www.lostkart.in'
-];
+    'https://lostkart.in', 'https://www.lostkart.in',
+    ...envAllowedOrigins
+]);
+
+const LOSTKART_VERCEL_ORIGIN_RE = /^https:\/\/lostkart[a-z0-9-]*\.vercel\.app$/i;
 
 const corsOptionsDelegate = (req, callback) => {
     const origin = req.headers.origin;
@@ -151,10 +176,10 @@ const corsOptionsDelegate = (req, callback) => {
         allowedHeaders: ['Content-Type', 'Authorization']
     };
 
-    // Allow requests with no origin (file://, curl, mobile apps)
+    // Allow requests with no origin (same-origin navigations, curl, native apps)
     if (!origin) return callback(null, { ...baseOptions, origin: true });
 
-    // Always allow same-origin requests regardless of host/port/domain
+    // Always allow same-origin requests and localhost dev hosts
     try {
         const parsed = new URL(origin);
         if (host && parsed.host === host) {
@@ -164,20 +189,15 @@ const corsOptionsDelegate = (req, callback) => {
             return callback(null, { ...baseOptions, origin: true });
         }
     } catch (_) {
-        // Fall through to allowlist checks
+        return callback(null, { origin: false });
     }
 
-    if (
-        allowedOrigins.indexOf(origin) !== -1 ||
-        origin.endsWith('.vercel.app') ||
-        origin.endsWith('.run.app') ||
-        origin.endsWith('.googleusercontent.com')
-    ) {
+    if (allowedOrigins.has(origin) || LOSTKART_VERCEL_ORIGIN_RE.test(origin)) {
         return callback(null, { ...baseOptions, origin: true });
     }
 
     console.warn('CORS blocked origin:', origin);
-    callback(new Error('Not allowed by CORS'));
+    return callback(null, { origin: false });
 };
 
 app.use(cors(corsOptionsDelegate));
@@ -240,7 +260,9 @@ app.get("/api/user/profile", verifyToken, async (req, res) => {
             if (!user) return res.status(404).json({ message: "User not found." });
             return res.status(200).json(user);
         }
-        const user = await User.findById(req.user.id).select("-password").lean();
+        const user = await User.findById(req.user.id)
+            .select("-password -resetCodeHash -resetCodeExpires -resetCodeAttempts")
+            .lean();
         if (!user) return res.status(404).json({ message: "User not found." });
         res.status(200).json(user);
     } catch (error) {
@@ -253,13 +275,31 @@ app.get("/api/user/profile", verifyToken, async (req, res) => {
 app.put("/api/user/profile", verifyToken, async (req, res) => {
     try {
         const userId = req.user.id;
-        const rawEmail = typeof req.body.email === "string" ? req.body.email.trim().toLowerCase() : "";
-        const rawMobile = typeof req.body.mobile === "string" ? req.body.mobile.trim() : "";
-        const rawName = typeof req.body.name === "string" ? req.body.name.trim() : "";
-        const rawRollno = typeof req.body.rollno === "string" ? req.body.rollno.trim() : "";
-        const rawCourse = typeof req.body.course === "string" ? req.body.course.trim() : "";
+        const body = req.body && typeof req.body === "object" ? req.body : {};
 
-        if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+        for (const key of ["email", "mobile", "phone", "name", "rollno", "rollNo", "course"]) {
+            if (body[key] !== undefined && body[key] !== null && typeof body[key] !== "string") {
+                return res.status(400).json({ message: "Invalid profile input format." });
+            }
+        }
+
+        const rawEmail = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+        const rawMobile =
+            typeof body.mobile === "string" && body.mobile.trim()
+                ? body.mobile.trim()
+                : typeof body.phone === "string"
+                    ? body.phone.trim()
+                    : "";
+        const rawName = typeof body.name === "string" ? body.name.trim() : "";
+        const rawRollno =
+            typeof body.rollno === "string" && body.rollno.trim()
+                ? body.rollno.trim()
+                : typeof body.rollNo === "string"
+                    ? body.rollNo.trim()
+                    : "";
+        const rawCourse = typeof body.course === "string" ? body.course.trim() : "";
+
+        if (rawEmail && (rawEmail.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail))) {
             return res.status(400).json({ message: "Please provide a valid email address." });
         }
         if (rawMobile && !/^\d{10}$/.test(rawMobile)) {
@@ -277,6 +317,7 @@ app.put("/api/user/profile", verifyToken, async (req, res) => {
             updateFields.rollno = rawRollno.slice(0, 40);
             updateFields.rollNo = rawRollno.slice(0, 40);
         }
+        if (rawCourse) updateFields.course = rawCourse.slice(0, 100);
 
         if (Object.keys(updateFields).length === 0) {
             return res.status(400).json({ message: "No valid profile fields provided to update." });
@@ -284,11 +325,11 @@ app.put("/api/user/profile", verifyToken, async (req, res) => {
 
         if (!isDbConnected()) {
             const updatedUser = memoryStore.updateUser(userId, {
-                email: rawEmail || undefined,
-                mobile: rawMobile || undefined,
-                name: rawName || undefined,
-                rollno: rawRollno || undefined,
-                course: rawCourse || undefined
+                email: updateFields.email,
+                mobile: updateFields.mobile,
+                name: updateFields.name,
+                rollno: updateFields.rollno,
+                course: updateFields.course
             });
             if (!updatedUser) {
                 return res.status(404).json({ message: "User account not found." });
@@ -313,7 +354,9 @@ app.put("/api/user/profile", verifyToken, async (req, res) => {
             { $set: updateFields }
         );
 
-        const updatedUser = await User.findById(existingUser._id).select("-password").lean();
+        const updatedUser = await User.findById(existingUser._id)
+            .select("-password -resetCodeHash -resetCodeExpires -resetCodeAttempts")
+            .lean();
 
         res.status(200).json({
             message: "Profile updated successfully.",
@@ -322,9 +365,16 @@ app.put("/api/user/profile", verifyToken, async (req, res) => {
     } catch (error) {
         console.error("Error updating profile:", error);
         if (error.code === 11000) {
-            return res.status(400).json({ message: "This email is already in use." });
+            const isRollConflict =
+                error.duplicateField === "rollNo" ||
+                (error.keyPattern && (error.keyPattern.rollNo || error.keyPattern.rollno));
+            return res.status(400).json({
+                message: isRollConflict
+                    ? "This roll number is already registered."
+                    : "This email is already in use."
+            });
         }
-        res.status(500).json({ message: error.message || "Failed to update profile." });
+        res.status(500).json({ message: "Failed to update profile." });
     }
 });
 
@@ -429,13 +479,28 @@ app.use((err, req, res, next) => {
         });
     }
 
-    console.error('[SERVER ERROR]', err.stack || err.message);
+    if (err && err.name === 'MulterError') {
+        const msg =
+            err.code === 'LIMIT_FILE_SIZE'
+                ? 'Uploaded file is too large. Maximum allowed size is 5MB.'
+                : 'Invalid file upload request.';
+        return res.status(400).json({ success: false, message: msg });
+    }
+
+    const statusCode = Number(err && (err.statusCode || err.status)) || 500;
+    if (statusCode >= 400 && statusCode < 500) {
+        if (res.headersSent) return next(err);
+        return res.status(statusCode).json({
+            success: false,
+            message: (err && err.message) || 'Invalid request.'
+        });
+    }
+
+    console.error('[SERVER ERROR]', err && (err.stack || err.message));
     if (res.headersSent) return next(err);
-    res.status(err.status || 500).json({
+    res.status(500).json({
         success: false,
-        message: process.env.NODE_ENV === 'production'
-            ? 'Internal Server Error. Something went wrong on our end.'
-            : (err.message || 'Internal Server Error.')
+        message: 'Internal Server Error. Something went wrong on our end.'
     });
 });
 

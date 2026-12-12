@@ -734,9 +734,11 @@
 
     function getNotificationState() {
         if (typeof window === "undefined" || !("Notification" in window)) return "unsupported";
-        if (Notification.permission === "denied") return "denied";
         if (Notification.permission === "granted" && localStorage.getItem(NOTIF_PREF_KEY) !== "off") {
             return "enabled";
+        }
+        if (Notification.permission === "denied") {
+            return isEmbeddedIframe() ? "iframe" : "denied";
         }
         return "disabled";
     }
@@ -775,6 +777,12 @@
         if (state === "unsupported") {
             if (typeof window.showToast === "function") {
                 window.showToast("Browser notifications are not supported on this device.", "info");
+            }
+            return false;
+        }
+        if (state === "iframe") {
+            if (typeof window.showToast === "function") {
+                window.showToast("Open LO$TKART in a full browser tab to enable browser notifications. In-app alerts are active.", "info");
             }
             return false;
         }

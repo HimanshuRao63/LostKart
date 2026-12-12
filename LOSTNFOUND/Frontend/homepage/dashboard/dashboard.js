@@ -328,8 +328,29 @@ function handleFilter() {
  */
 function escapeHtml(text) {
     const div = document.createElement("div");
-    div.textContent = text;
-    return div.innerHTML;
+    div.textContent = text == null ? "" : String(text);
+    return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function safeImageSrc(rawSrc) {
+    const fallback = "../../Images/logo.jpg";
+    if (!rawSrc || typeof rawSrc !== "string") return fallback;
+    const trimmed = rawSrc.trim();
+    if (
+        /^https?:\/\//i.test(trimmed) ||
+        (trimmed.startsWith("/") && !trimmed.startsWith("//")) ||
+        /^data:image\/(png|jpe?g|webp);base64,/i.test(trimmed)
+    ) {
+        return trimmed;
+    }
+    if (
+        trimmed.startsWith("data:image/svg+xml;charset=UTF-8,") &&
+        (trimmed.includes("IMAGE%20HIDDEN") || trimmed.includes("LO%24TKART%20Campus%20Listing")) &&
+        !/script|onload|onerror/i.test(trimmed)
+    ) {
+        return trimmed;
+    }
+    return fallback;
 }
 
 // Event Listeners
@@ -400,7 +421,7 @@ function renderPossibleMatches() {
 
         const thumb = document.createElement("img");
         thumb.className = "match-thumb";
-        thumb.src = matched.imagePath || "../../Images/logo.jpg";
+        thumb.src = safeImageSrc(matched.imagePath);
         thumb.alt = matched.itemName || "Matched item";
         thumb.loading = "lazy";
         thumb.decoding = "async";

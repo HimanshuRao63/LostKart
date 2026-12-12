@@ -1,5 +1,8 @@
 const { WebSocketServer } = require('ws');
 const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
+const User = require('../models/user');
+const { memoryStore, isDbConnected } = require('../DB/memoryStore');
 const { getJwtSecret } = require('./passwordReset');
 
 const userSockets = new Map(); // userId -> Set<ws>
@@ -114,6 +117,56 @@ function getConnectedClientCount(userId) {
     return wsCount + sseCount;
 }
 
+function disconnectUser(userId, reason = 'Account restricted') {
+    const key = String(userId || '');
+    if (!key) return;
+
+    const wsSet = userSockets.get(key);
+    if (wsSet && wsSet.size > 0) {
+        for (const ws of [...wsSet]) {
+            try {
+                ws.close(4003, reason);
+            } catch (_) {
+                try {
+                    ws.terminate();
+                } catch (_) {
+                    // ignore
+                }
+            }
+        }
+        userSockets.delete(key);
+    }
+
+    const sseSet = userSseClients.get(key);
+    if (sseSet && sseSet.size > 0) {
+        for (const res of [...sseSet]) {
+            try {
+                if (!res.writableEnded && !res.destroyed) {
+                    res.end();
+                }
+            } catch (_) {
+                // ignore
+            }
+            removeSseClient(key, res);
+        }
+    }
+}
+
+async function isActiveAllowedUser(userId) {
+    if (!userId) return false;
+    try {
+        if (!isDbConnected()) {
+            const u = memoryStore.findUserById(userId);
+            return Boolean(u && !u.isBlocked);
+        }
+        if (!mongoose.Types.ObjectId.isValid(userId)) return false;
+        const u = await User.findById(userId).select('_id isBlocked').lean();
+        return Boolean(u && !u.isBlocked);
+    } catch (_) {
+        return false;
+    }
+}
+
 function emitToUser(userId, eventType, data) {
     if (!userId) return;
     const key = String(userId);
@@ -162,10 +215,11 @@ function attachHandoverWebSocket(httpServer) {
 
     const wss = new WebSocketServer({
         server: httpServer,
-        path: '/ws/handovers'
+        path: '/ws/handovers',
+        maxPayload: 16 * 1024
     });
 
-    wss.on('connection', (ws, req) => {
+    wss.on('connection', async (ws, req) => {
         const token = extractTokenFromRequest(req);
         if (!token) {
             ws.close(4001, 'Authentication required');
@@ -185,6 +239,14 @@ function attachHandoverWebSocket(httpServer) {
             ws.close(4001, 'Invalid session');
             return;
         }
+
+        const allowed = await isActiveAllowedUser(userId);
+        if (!allowed) {
+            ws.close(4003, 'Account inactive or restricted');
+            return;
+        }
+
+        if (ws.readyState !== 1) return;
 
         ws.userId = userId;
         ws.isAlive = true;
@@ -258,5 +320,6 @@ module.exports = {
     registerSseClient,
     removeSseClient,
     getConnectedClientCount,
+    disconnectUser,
     emitToUser
 };
