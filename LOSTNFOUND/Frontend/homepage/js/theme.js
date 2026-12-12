@@ -111,7 +111,7 @@
                     <span class="lk-loader-pulse lk-loader-pulse-2" aria-hidden="true"></span>
                     <div class="lk-loader-ring" aria-hidden="true"></div>
                     <div class="lk-loader-ring-inner" aria-hidden="true"></div>
-                    <img src="/Images/logo.jpg" alt="LO$TKART Logo" class="lk-loader-logo" decoding="async" onerror="this.style.display='none'">
+                    <img src="/Images/logo.jpg" alt="" aria-hidden="true" class="lk-loader-logo" decoding="async" onerror="this.style.display='none'">
                 </div>
                 <div class="lk-loader-brand">LO<span>$</span>TKART</div>
                 <p class="lk-loader-subtitle" id="lkLoaderText">Loading campus portal...</p>

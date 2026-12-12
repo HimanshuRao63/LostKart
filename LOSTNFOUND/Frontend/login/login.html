@@ -17,24 +17,35 @@
     <script src="../homepage/js/networkForm.js" defer></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sign In | LO$TKART Campus Lost &amp; Found</title>
+    <title>Sign In | LostKart Campus Lost &amp; Found</title>
     <meta name="description"
-        content="Sign in to LO$TKART to report lost or found items, submit ownership claims, and access real-time Verified Handover chat.">
+        content="Sign in to LostKart to report lost or found campus items, submit ownership claims, and coordinate verified handovers.">
+    <meta name="robots" content="index, follow">
     <meta name="theme-color" content="#001f3f">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="LO$TKART">
     <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="48x48" href="/icons/favicon-48x48.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/pwa-192x192.png">
+    <link rel="shortcut icon" href="/favicon.ico">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
     <link rel="canonical" href="https://www.lostkart.in/login/login.html">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="Sign In | LO$TKART">
+    <meta property="og:site_name" content="LostKart">
+    <meta property="og:url" content="https://www.lostkart.in/login/login.html">
+    <meta property="og:title" content="Sign In | LostKart Campus Lost &amp; Found">
     <meta property="og:description"
-        content="Access your LO$TKART campus lost and found account to track reports and verified handovers.">
-    <meta property="og:image" content="https://www.lostkart.in/Images/logo.jpg">
-    <link rel="icon" type="image/jpg" href="../Images/logo.jpg">
-    <link rel="stylesheet" href="login.css?v=20261211">
+        content="Sign in to LostKart to report lost or found campus items, track claims, and coordinate verified handovers.">
+    <meta property="og:image" content="https://www.lostkart.in/icons/pwa-512x512.png">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="Sign In | LostKart Campus Lost &amp; Found">
+    <meta name="twitter:description"
+        content="Sign in to LostKart to report lost or found campus items and track verified handovers.">
+    <meta name="twitter:image" content="https://www.lostkart.in/icons/pwa-512x512.png">
+    <link rel="stylesheet" href="login.css?v=20261212f">
     <link rel="stylesheet" href="../homepage/css/theme-utils.css?v=20261211">
 
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -54,8 +65,9 @@
             </button>
         </div>
 
+        <h1 class="sr-only">Sign In to LostKart — Campus Lost &amp; Found Portal</h1>
         <div class="flash" id="flashHeading" aria-live="polite" aria-atomic="true"><span class="flash-text" id="flashText">Lost it? Track it down.</span><span class="flash-caret" aria-hidden="true"></span></div>
-        <div class="logo"><a href="#uid"><img src="../Images/logo.jpg" alt="LO$TKART Logo" decoding="async"></a></div>
+        <div class="logo"><img src="../Images/logo.jpg" alt="" aria-hidden="true" decoding="async"></div>
 
         <form class="login" id="loginForm">
             <label for="uid">Email Address:</label><br>
